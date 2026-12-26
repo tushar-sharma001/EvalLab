@@ -1,6 +1,6 @@
 import pytest
 
-from app.evaluation import parse_cases, render, score_metric, validate_template
+from app.evaluation import parse_cases, render, safe_csv_cell, score_metric, validate_schema, validate_template
 
 
 class Case:
@@ -40,3 +40,10 @@ def test_json_schema_metric():
     bad = score_metric("json_schema", '{"ok":"yes"}', Case(), {"schema": schema})
     assert good.score == 1.0
     assert bad.score == 0.0
+
+
+def test_schema_disallows_external_refs_and_csv_formula():
+    with pytest.raises(ValueError, match="internal"):
+        validate_schema({"$ref": "https://example.com/schema.json"})
+    assert safe_csv_cell("=SUM(1,2)") == "'=SUM(1,2)"
+    assert safe_csv_cell("plain") == "plain"

@@ -33,3 +33,11 @@ jobs:
       - run: npm install
       - run: npm run build
       - run: npm list --depth=0
+  containers:
+    runs-on: ubuntu-latest
+    env:
+      POSTGRES_PASSWORD: ci-only-password
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config --quiet
+      - run: docker compose build api web

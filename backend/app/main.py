@@ -15,14 +15,14 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
-from jsonschema import Draft202012Validator, SchemaError
+from jsonschema import SchemaError
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import create_login, current_session, current_user, digest, hasher, require_project, set_login_cookie, check_auth_rate, record_auth_failure, clear_auth_failures
 from app.core import FRONTEND_ORIGIN, MAX_CASES, MAX_IMPORT_BYTES, db_session, utcnow
-from app.evaluation import METRICS, parse_cases, validate_template
+from app.evaluation import METRICS, parse_cases, safe_csv_cell, validate_schema, validate_template
 from app.models import (
     Dataset, DatasetVersion, EvaluationResult, EvaluationRun, Experiment, JobEvent,
     LoginSession, MetricResult, ModelConfig, Project, ProjectMember, Prompt, RegressionReport,
@@ -408,9 +408,9 @@ def add_experiment(project_id: str, data: ExperimentInput, user: User = Depends(
         if schema is None:
             raise HTTPException(422, "json_schema requires a schema")
         try:
-            Draft202012Validator.check_schema(schema)
-        except SchemaError as exc:
-            raise HTTPException(422, f"Invalid JSON Schema: {exc.message}") from exc
+            validate_schema(schema)
+        except (SchemaError, ValueError) as exc:
+            raise HTTPException(422, f"Invalid JSON Schema: {exc}") from exc
     item = Experiment(project_id=project_id, **data.model_dump())
     db.add(item)
     db.commit()
@@ -527,7 +527,7 @@ def export_run(project_id: str, run_id: str, format: str = "json",
         writer = csv.DictWriter(output, fieldnames=["case_key", "status", "actual_output", "expected_output", "latency_ms", "metrics"])
         writer.writeheader()
         for row in rows:
-            writer.writerow({key: json.dumps(row[key]) if key == "metrics" else row.get(key) for key in writer.fieldnames})
+            writer.writerow({key: safe_csv_cell(json.dumps(row[key]) if key == "metrics" else row.get(key)) for key in writer.fieldnames})
         return Response(output.getvalue(), media_type="text/csv")
     if format == "html":
         parts = ["<!doctype html><html><head><meta charset='utf-8'><title>EvalLab report</title><style>body{font:14px system-ui;max-width:960px;margin:40px auto;color:#1d2329}pre{white-space:pre-wrap;border:1px solid #ddd;padding:12px}article{border-top:1px solid #ddd;margin-top:20px}</style></head><body><h1>EvalLab run report</h1>"]
@@ -637,6 +637,6 @@ def export_dataset_version(project_id: str, version_id: str, format: str = "json
         writer = csv.DictWriter(output, fieldnames=["case_key", "user_input", "expected_output", "reference_answer"])
         writer.writeheader()
         for row in rows:
-            writer.writerow({key: row[key] for key in writer.fieldnames})
+            writer.writerow({key: safe_csv_cell(row[key]) for key in writer.fieldnames})
         return Response(output.getvalue(), media_type="text/csv")
     raise HTTPException(422, "Format must be json, jsonl or csv")

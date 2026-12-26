@@ -108,7 +108,8 @@ def score_metric(metric_id: str, actual: str, case, config: dict | None = None) 
             if case.expected_output is None:
                 status, explanation = "unavailable", "expected_output is missing"
             else:
-                normalize = lambda s: " ".join(s.casefold().split())
+                def normalize(s):
+                    return " ".join(s.casefold().split())
                 value = float(normalize(actual) == normalize(case.expected_output))
         elif metric_id == "json_validity":
             try:
@@ -121,7 +122,7 @@ def score_metric(metric_id: str, actual: str, case, config: dict | None = None) 
             if schema is None:
                 status, explanation = "unavailable", "schema configuration is missing"
             else:
-                Draft202012Validator.check_schema(schema)
+                validate_schema(schema)
                 try:
                     Draft202012Validator(schema).validate(json.loads(actual))
                     value = 1.0
@@ -147,3 +148,26 @@ def score_metric(metric_id: str, actual: str, case, config: dict | None = None) 
     except Exception as exc:
         status, value, explanation = "error", None, str(exc)[:500]
     return MetricScore(metric_id, status, value, explanation, (time.perf_counter() - started) * 1000)
+
+
+def validate_schema(schema: dict) -> None:
+    Draft202012Validator.check_schema(schema)
+
+    def walk(value):
+        if isinstance(value, dict):
+            reference = value.get("$ref")
+            if reference is not None and (not isinstance(reference, str) or not reference.startswith("#/")):
+                raise ValueError("Only internal JSON Schema references are allowed")
+            for nested in value.values():
+                walk(nested)
+        elif isinstance(value, list):
+            for nested in value:
+                walk(nested)
+
+    walk(schema)
+
+
+def safe_csv_cell(value):
+    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value

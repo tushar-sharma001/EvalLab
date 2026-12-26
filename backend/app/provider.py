@@ -50,6 +50,8 @@ def generate(model, system_prompt: str, user_prompt: str) -> Generation:
     content = data.get("message", {}).get("content")
     if not isinstance(content, str):
         raise ValueError("Ollama response has no text content")
+    if len(content) > 200_000:
+        raise ValueError("Ollama response exceeds the output limit")
     return Generation(content, (time.perf_counter() - started) * 1000, data.get("prompt_eval_count"), data.get("eval_count"))
 
 
