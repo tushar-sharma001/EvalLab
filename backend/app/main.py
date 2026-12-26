@@ -701,3 +701,75 @@ def save_review(project_id: str, result_id: str, data: ReviewInput,
     db.commit()
     return {"id": item.id, "verdict": item.verdict, "notes": item.notes,
             "reviewer_user_id": user.id, "updated_at": item.updated_at}
+
+
+class MemberInput(BaseModel):
+    email: str
+    role: str = "viewer"
+
+
+class MemberRoleInput(BaseModel):
+    role: str
+
+
+def require_owner(db: Session, project_id: str, user: User):
+    membership = require_project(db, project_id, user)
+    if membership.role != "owner":
+        raise HTTPException(403, "Owner role required")
+    return membership
+
+
+@app.get("/api/v1/projects/{project_id}/members")
+def list_members(project_id: str, user: User = Depends(current_user), db: Session = Depends(db_session)):
+    scoped(db, project_id, user)
+    rows = db.execute(select(ProjectMember, User).join(User, User.id == ProjectMember.user_id)
+                      .where(ProjectMember.project_id == project_id)).all()
+    return {"items": [{"user_id": member.user_id, "email": member_user.email,
+                       "display_name": member_user.display_name, "role": member.role}
+                      for member, member_user in rows]}
+
+
+@app.post("/api/v1/projects/{project_id}/members", status_code=201)
+def add_member(project_id: str, data: MemberInput, user: User = Depends(current_user), db: Session = Depends(db_session)):
+    require_owner(db, project_id, user)
+    if data.role not in ("editor", "viewer"):
+        raise HTTPException(422, "New member role must be editor or viewer")
+    target = db.scalar(select(User).where(User.email == data.email.strip().casefold()))
+    if target is None:
+        raise HTTPException(404, "Registered user not found")
+    member = ProjectMember(project_id=project_id, user_id=target.id, role=data.role)
+    db.add(member)
+    commit_or_conflict(db)
+    return {"user_id": target.id, "email": target.email, "role": member.role}
+
+
+@app.patch("/api/v1/projects/{project_id}/members/{member_user_id}")
+def change_member_role(project_id: str, member_user_id: str, data: MemberRoleInput,
+                       user: User = Depends(current_user), db: Session = Depends(db_session)):
+    require_owner(db, project_id, user)
+    project = db.get(Project, project_id)
+    if member_user_id == project.owner_user_id:
+        raise HTTPException(409, "Project owner role cannot be changed")
+    if data.role not in ("editor", "viewer"):
+        raise HTTPException(422, "Role must be editor or viewer")
+    member = db.get(ProjectMember, (project_id, member_user_id))
+    if member is None:
+        raise HTTPException(404, "Member not found")
+    member.role = data.role
+    db.commit()
+    return {"user_id": member_user_id, "role": member.role}
+
+
+@app.delete("/api/v1/projects/{project_id}/members/{member_user_id}")
+def remove_member(project_id: str, member_user_id: str,
+                  user: User = Depends(current_user), db: Session = Depends(db_session)):
+    require_owner(db, project_id, user)
+    project = db.get(Project, project_id)
+    if member_user_id == project.owner_user_id:
+        raise HTTPException(409, "Project owner cannot be removed")
+    member = db.get(ProjectMember, (project_id, member_user_id))
+    if member is None:
+        raise HTTPException(404, "Member not found")
+    db.delete(member)
+    db.commit()
+    return {"ok": True}

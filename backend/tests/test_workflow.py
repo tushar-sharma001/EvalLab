@@ -129,3 +129,35 @@ def test_login_is_rate_limited():
     assert blocked.status_code == 429
     assert "X-Request-ID" in blocked.headers
     assert blocked.json()["error"]["code"] == "http_error"
+
+
+def test_project_member_permissions():
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
+    client = TestClient(app)
+    owner = client.post("/api/v1/auth/register", json={"email": "owner@example.com", "password": "testing-password-123"}).json()
+    owner_cookie = client.cookies.get("evallab_session")
+    project = client.post("/api/v1/projects", headers={"X-CSRF-Token": owner["csrf_token"]},
+                          json={"name": "Shared"}).json()
+    member = client.post("/api/v1/auth/register", json={"email": "viewer@example.com", "password": "testing-password-123"}).json()
+    member_cookie = client.cookies.get("evallab_session")
+    client.cookies.set("evallab_session", owner_cookie)
+    added = client.post(f"/api/v1/projects/{project['id']}/members",
+                        headers={"X-CSRF-Token": owner["csrf_token"]},
+                        json={"email": "viewer@example.com", "role": "viewer"})
+    assert added.status_code == 201
+    client.cookies.set("evallab_session", member_cookie)
+    assert client.get(f"/api/v1/projects/{project['id']}").status_code == 200
+    forbidden = client.post(f"/api/v1/projects/{project['id']}/models",
+                            headers={"X-CSRF-Token": member["csrf_token"]},
+                            json={"name": "Denied", "model_identifier": "tiny"})
+    assert forbidden.status_code == 403
+    client.cookies.set("evallab_session", owner_cookie)
+    changed = client.patch(f"/api/v1/projects/{project['id']}/members/{added.json()['user_id']}",
+                           headers={"X-CSRF-Token": owner["csrf_token"]}, json={"role": "editor"})
+    assert changed.status_code == 200
+    client.cookies.set("evallab_session", member_cookie)
+    allowed = client.post(f"/api/v1/projects/{project['id']}/models",
+                          headers={"X-CSRF-Token": member["csrf_token"]},
+                          json={"name": "Allowed", "model_identifier": "tiny"})
+    assert allowed.status_code == 201, allowed.text

@@ -4,7 +4,7 @@ This document distinguishes implemented behavior from the Phase 0 target design.
 
 ## Implemented
 
-- Browser registration, login/logout, Argon2 password hashes, hashed session and CSRF tokens, persistent login attempt limits, project ownership checks and request IDs.
+- Browser registration, login/logout, Argon2 password hashes, hashed session and CSRF tokens, persistent login attempt limits, project membership roles and request IDs.
 - Local Ollama model configurations and real connection tests. Only configured local hosts are accepted; no external provider credential flow exists yet.
 - CSV/JSON/JSONL case imports with size limits, duplicate detection and immutable versions.
 - Prompt templates with validated variables, immutable versions and a side-by-side UI.
@@ -17,7 +17,7 @@ This document distinguishes implemented behavior from the Phase 0 target design.
 
 ## Pending from the target specification
 
-Project membership editing, profile and session management, multiple models and repeated trials per experiment, richer deterministic metrics, embeddings and advanced similarity, RAG trace metrics, model judges, statistical intervals, full analytics, API keys, SDK/CLI, and real benchmark reports. The GitHub CI Compose stack starts PostgreSQL, migrations, API, worker and web and passes a live health request. A real Ollama smoke run is not yet verified. Full frontend accessibility and security review remain pending.
+Profile and session management, multiple models and repeated trials per experiment, richer deterministic metrics, embeddings and advanced similarity, RAG trace metrics, model judges, statistical intervals, full analytics, API keys, SDK/CLI, and real benchmark reports. The GitHub CI Compose stack starts PostgreSQL, migrations, API, worker and web and passes a live health request. A real Ollama smoke run is not yet verified. Full frontend accessibility and security review remain pending.
 
 ## Methodology cautions
 

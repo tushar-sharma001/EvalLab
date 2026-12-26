@@ -68,6 +68,9 @@ def compare(db, baseline: EvaluationRun, candidate: EvaluationRun, rules: list[d
         delta = new["mean"] - old["mean"] if new["mean"] is not None and old["mean"] is not None else None
         metric_changes[metric] = {"version": version, "baseline": old, "candidate": new, "delta": delta}
     paired = sorted(set(before) & set(after)) if comparable else []
+    has_pass_fail = bool(baseline_metrics & candidate_metrics & PASS_FAIL_METRICS)
+    if not has_pass_fail:
+        warnings.append("No shared pass/fail metric is available for new-failure classification.")
     newly_failing = [key for key in paired if _passed(before[key]) and not _passed(after[key])]
     recovered = [key for key in paired if not _passed(before[key]) and _passed(after[key])]
     baseline_p95, candidate_p95 = _p95(before), _p95(after)
@@ -87,7 +90,7 @@ def compare(db, baseline: EvaluationRun, candidate: EvaluationRun, rules: list[d
             observed = candidate_p95
             passed = observed is not None and observed <= value
         elif kind == "no_new_failures":
-            observed = len(newly_failing) if comparable else None
+            observed = len(newly_failing) if comparable and paired and has_pass_fail else None
             passed = observed == 0
         else:
             passed = False
@@ -100,5 +103,7 @@ def compare(db, baseline: EvaluationRun, candidate: EvaluationRun, rules: list[d
         "newly_failing": newly_failing, "recovered": recovered,
         "metric_changes": metric_changes,
         "latency_p95_ms": {"baseline": baseline_p95, "candidate": candidate_p95},
+        "latency_sample_count": {"baseline": sum(x["latency_ms"] is not None for x in before.values()),
+                                 "candidate": sum(x["latency_ms"] is not None for x in after.values())},
         "checks": checks, "outcome": outcome,
     }
