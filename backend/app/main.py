@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import html
 import io
 import json
+import platform
 import re
 import secrets
 from uuid import uuid4
@@ -22,9 +24,9 @@ from sqlalchemy.orm import Session
 
 from app.auth import create_login, current_session, current_user, digest, hasher, require_project, set_login_cookie, check_auth_rate, record_auth_failure, clear_auth_failures
 from app.core import FRONTEND_ORIGIN, MAX_CASES, MAX_IMPORT_BYTES, db_session, utcnow
-from app.evaluation import METRICS, parse_cases, safe_csv_cell, validate_schema, validate_template
+from app.evaluation import METRICS, parse_cases, render, safe_csv_cell, validate_schema, validate_template
 from app.models import (
-    Dataset, DatasetVersion, EvaluationResult, EvaluationRun, Experiment, JobEvent,
+    Dataset, DatasetVersion, EvaluationResult, EvaluationRun, Experiment, HumanReview, JobEvent,
     LoginSession, MetricResult, ModelConfig, Project, ProjectMember, Prompt, RegressionReport,
     PromptVersion, TestCase, User,
 )
@@ -33,7 +35,7 @@ from app.comparison import compare
 
 app = FastAPI(title="EvalLab API", version="0.1.0")
 app.add_middleware(CORSMiddleware, allow_origins=[FRONTEND_ORIGIN], allow_credentials=True,
-                   allow_methods=["GET", "POST", "PATCH", "DELETE"], allow_headers=["Content-Type", "X-CSRF-Token", "Idempotency-Key"])
+                   allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"], allow_headers=["Content-Type", "X-CSRF-Token", "Idempotency-Key"])
 
 
 
@@ -439,8 +441,11 @@ def start_run(project_id: str, experiment_id: str, idempotency_key: str = Header
     version = db.get(DatasetVersion, experiment.dataset_version_id)
     model = db.get(ModelConfig, experiment.model_id)
     prompt = db.get(PromptVersion, experiment.prompt_version_id)
+    prompt_hash = hashlib.sha256((prompt.system_template + "\0" + prompt.user_template).encode()).hexdigest()
     snapshot = {"dataset_version_id": version.id, "dataset_sha256": version.content_sha256,
-                "prompt_version_id": prompt.id, "model_id": model.id, "model_identifier": model.model_identifier,
+                "prompt_version_id": prompt.id, "prompt_sha256": prompt_hash,
+                "app_version": app.version, "python_version": platform.python_version(),
+                "model_id": model.id, "model_identifier": model.model_identifier,
                 "endpoint": model.endpoint, "temperature": model.temperature, "max_tokens": model.max_tokens,
                 "timeout_seconds": model.timeout_seconds, "metrics": experiment.metrics,
                 "metric_configs": experiment.metric_configs}
@@ -495,14 +500,21 @@ def list_results(project_id: str, run_id: str, user: User = Depends(current_user
 def result_data(db: Session, item: EvaluationResult):
     case = db.get(TestCase, item.test_case_id)
     scores = db.scalars(select(MetricResult).where(MetricResult.result_id == item.id)).all()
+    reviews = db.scalars(select(HumanReview).where(HumanReview.result_id == item.id)).all()
+    run = db.get(EvaluationRun, item.run_id)
+    prompt = db.get(PromptVersion, run.config_snapshot["prompt_version_id"])
     return {"id": item.id, "case_key": case.case_key, "user_input": case.user_input,
-            "expected_output": case.expected_output, "actual_output": item.actual_output,
+            "expected_output": case.expected_output, "reference_answer": case.reference_answer,
+            "system_prompt": render(prompt.system_template, case),
+            "model_config": {key: run.config_snapshot.get(key) for key in ("model_identifier", "endpoint", "temperature", "max_tokens", "timeout_seconds")},
+            "actual_output": item.actual_output,
             "rendered_prompt": item.rendered_prompt, "status": item.status,
             "error_message": item.error_message, "latency_ms": item.latency_ms,
             "input_tokens": item.input_tokens, "output_tokens": item.output_tokens,
             "token_source": item.token_source,
             "metrics": [{"id": x.metric_id, "version": x.metric_version, "status": x.status,
-                         "score": x.score, "explanation": x.explanation} for x in scores]}
+                         "score": x.score, "explanation": x.explanation, "duration_ms": x.duration_ms} for x in scores],
+            "human_reviews": [{"verdict": x.verdict, "notes": x.notes, "updated_at": x.updated_at} for x in reviews]}
 
 
 @app.get("/api/v1/projects/{project_id}/results/{result_id}")
@@ -648,3 +660,44 @@ def export_dataset_version(project_id: str, version_id: str, format: str = "json
             writer.writerow({key: safe_csv_cell(row[key]) for key in writer.fieldnames})
         return Response(output.getvalue(), media_type="text/csv")
     raise HTTPException(422, "Format must be json, jsonl or csv")
+
+
+class ReviewInput(BaseModel):
+    verdict: str
+    notes: str = Field(default="", max_length=2000)
+
+
+def scoped_result(db: Session, project_id: str, result_id: str, user: User, write: bool = False):
+    scoped(db, project_id, user, write)
+    result = db.get(EvaluationResult, result_id)
+    run = db.get(EvaluationRun, result.run_id) if result else None
+    if run is None or run.project_id != project_id:
+        raise HTTPException(404, "Result not found")
+    return result
+
+
+@app.get("/api/v1/projects/{project_id}/results/{result_id}/reviews")
+def list_reviews(project_id: str, result_id: str, user: User = Depends(current_user), db: Session = Depends(db_session)):
+    scoped_result(db, project_id, result_id, user)
+    reviews = db.scalars(select(HumanReview).where(HumanReview.result_id == result_id)).all()
+    return {"items": [{"id": x.id, "verdict": x.verdict, "notes": x.notes,
+                       "reviewer_user_id": x.reviewer_user_id, "updated_at": x.updated_at} for x in reviews]}
+
+
+@app.put("/api/v1/projects/{project_id}/results/{result_id}/review")
+def save_review(project_id: str, result_id: str, data: ReviewInput,
+                user: User = Depends(current_user), db: Session = Depends(db_session)):
+    scoped_result(db, project_id, result_id, user, True)
+    if data.verdict not in ("correct", "incorrect", "uncertain", "requires_review"):
+        raise HTTPException(422, "Invalid review verdict")
+    item = db.scalar(select(HumanReview).where(HumanReview.result_id == result_id,
+                                                HumanReview.reviewer_user_id == user.id))
+    if item is None:
+        item = HumanReview(result_id=result_id, reviewer_user_id=user.id, verdict=data.verdict, notes=data.notes)
+        db.add(item)
+    else:
+        item.verdict, item.notes = data.verdict, data.notes
+        item.updated_at = utcnow()
+    db.commit()
+    return {"id": item.id, "verdict": item.verdict, "notes": item.notes,
+            "reviewer_user_id": user.id, "updated_at": item.updated_at}

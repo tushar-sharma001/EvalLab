@@ -11,12 +11,13 @@ This document distinguishes implemented behavior from the Phase 0 target design.
 - Experiment creation, idempotent run start, separate database-backed worker, progress polling, cancellation, retry runs for failed cases, and persisted outputs.
 - Exact, normalized exact, JSON validity, JSON Schema and token F1 metrics. Missing required reference fields produce unavailable scores.
 - Run comparison with version compatibility warnings, paired case changes, P95 latency, configurable regression checks and persisted reports.
+- Human review annotations stored separately from automatic metric scores.
 - JSON, JSONL, CSV and printable HTML run exports; JSON/JSONL/CSV dataset version exports.
 - React interface for core workflow and a small synthetic invoice fixture.
 
 ## Pending from the target specification
 
-Project membership editing, profile and session management, multiple models and repeated trials per experiment, richer deterministic metrics, embeddings and advanced similarity, RAG trace metrics, model judges, human reviews, statistical intervals, full analytics, API keys, SDK/CLI, and real benchmark reports. Container and real Ollama smoke tests are not yet verified. Full frontend accessibility and security review remain pending.
+Project membership editing, profile and session management, multiple models and repeated trials per experiment, richer deterministic metrics, embeddings and advanced similarity, RAG trace metrics, model judges, statistical intervals, full analytics, API keys, SDK/CLI, and real benchmark reports. The GitHub CI Compose stack starts PostgreSQL, migrations, API, worker and web and passes a live health request. A real Ollama smoke run is not yet verified. Full frontend accessibility and security review remain pending.
 
 ## Methodology cautions
 

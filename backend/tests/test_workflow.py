@@ -61,8 +61,16 @@ def test_project_isolation_and_evaluation(monkeypatch):
     assert len(results) == 2
     assert all(r["metrics"][0]["score"] == 1.0 for r in results)
     assert all(r["metrics"][1]["score"] == 0.0 for r in results)
+
+    review_url = f"/api/v1/projects/{pid}/results/{results[0]['id']}/review"
+    manual = client.put(review_url, headers=headers_a, json={"verdict": "correct", "notes": "Checked against source"})
+    assert manual.status_code == 200, manual.text
+    assert client.get(f"/api/v1/projects/{pid}/results/{results[0]['id']}/reviews").json()["items"][0]["verdict"] == "correct"
+    assert client.get(f"/api/v1/projects/{pid}/results/{results[0]['id']}").json()["metrics"] == results[0]["metrics"]
     report = client.get(f"/api/v1/projects/{pid}/runs/{run_id}/export").json()
     assert len(report["results"]) == 2
+    assert any(row["human_reviews"] and row["human_reviews"][0]["verdict"] == "correct" for row in report["results"])
+    assert report["results"][0]["model_config"]["model_identifier"] == "test-model"
     assert "password" not in str(report).lower()
 
     old_snapshot = client.get(f"/api/v1/projects/{pid}/runs/{run_id}").json()["config_snapshot"]
