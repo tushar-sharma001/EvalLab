@@ -9,7 +9,7 @@ This document distinguishes implemented behavior from the Phase 0 target design.
 - CSV/JSON/JSONL case imports with size limits, duplicate detection and immutable versions.
 - Prompt templates with validated variables, immutable versions and a side-by-side UI.
 - Experiment creation, idempotent run start, separate database-backed worker, progress polling, cancellation, retry runs for failed cases, and persisted outputs.
-- Exact, normalized exact, JSON validity, JSON Schema and token F1 metrics. Missing required reference fields produce unavailable scores.
+- Exact, normalized and case-insensitive matching; JSON validity, JSON Schema, required-field completeness, numeric tolerance, length, keyword and forbidden-content checks; token precision, recall, F1 and ROUGE-L; timeout-bounded regex matching. Missing required reference fields produce unavailable scores.
 - Run comparison with version compatibility warnings, paired case changes, P95 latency, configurable regression checks and persisted reports.
 - Human review annotations stored separately from automatic metric scores.
 - JSON, JSONL, CSV and printable HTML run exports; JSON/JSONL/CSV dataset version exports.

@@ -47,3 +47,19 @@ def test_schema_disallows_external_refs_and_csv_formula():
         validate_schema({"$ref": "https://example.com/schema.json"})
     assert safe_csv_cell("=SUM(1,2)") == "'=SUM(1,2)"
     assert safe_csv_cell("plain") == "plain"
+
+
+def test_additional_deterministic_metrics():
+    case = Case()
+    assert score_metric("case_insensitive_match", "world", case).score == 1.0
+    assert score_metric("keyword_presence", "red and blue", case, {"keywords": ["red", "blue"]}).score == 1.0
+    assert score_metric("keyword_presence", "red", case).status == "unavailable"
+    assert score_metric("forbidden_content", "safe text", case, {"phrases": ["secret"]}).score == 1.0
+    assert score_metric("length_constraint", "abcd", case, {"min_chars": 2, "max_chars": 5}).score == 1.0
+    assert score_metric("required_field_completeness", '{"a":1}', case, {"fields": ["a", "b"]}).score == 0.5
+    assert score_metric("token_precision", "red green", case).score == 0.5
+    assert score_metric("token_recall", "red green", case).score == 0.5
+    assert score_metric("rouge_l", "red green", case).score == 0.5
+    assert score_metric("regex_match", "Invoice INV-1", case, {"pattern": r"INV-\d+"}).score == 1.0
+    case.expected_output = "100"
+    assert score_metric("numeric_tolerance", "100.1", case, {"absolute_tolerance": 0.2}).score == 1.0

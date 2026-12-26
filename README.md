@@ -59,11 +59,11 @@ npm install
 npm run build
 ```
 
-CI runs these checks on GitHub. See [current implementation](docs/current-implementation.md), [architecture](docs/architecture.md), [database design](docs/database.md), [API contract](docs/api.md), and [roadmap](docs/roadmap.md).
+CI runs these checks on GitHub. See [current implementation](docs/current-implementation.md), [architecture](docs/architecture.md), [database design](docs/database.md), [API contract](docs/api.md), [metric methodology](docs/metrics.md), and [roadmap](docs/roadmap.md).
 
 ## Current limitations
 
-This is an initial working slice, not the full product specification. It currently supports one Ollama model per experiment, one trial per case and five deterministic metrics. RAG metrics, LLM judges, other providers, API keys, CLI/SDK, and a real Ollama smoke run are pending. The design documents describe the target architecture; the running API is authoritative for implemented endpoints. Provider errors are stored per case. A local model and sufficient hardware are required to execute a model-based run.
+This is an initial working slice, not the full product specification. It currently supports one Ollama model per experiment, one trial per case and fifteen deterministic and lexical metrics. RAG metrics, LLM judges, other providers, API keys, CLI/SDK, and a real Ollama smoke run are pending. The design documents describe the target architecture; the running API is authoritative for implemented endpoints. Provider errors are stored per case. A local model and sufficient hardware are required to execute a model-based run.
 
 ## License
 
