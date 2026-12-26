@@ -8,6 +8,7 @@ import json
 import platform
 import re
 import secrets
+from datetime import timedelta
 from uuid import uuid4
 
 from argon2.exceptions import VerifyMismatchError
@@ -27,7 +28,7 @@ from app.auth import create_login, current_session, current_user, digest, hasher
 from app.core import FRONTEND_ORIGIN, MAX_CASES, MAX_IMPORT_BYTES, db_session, utcnow
 from app.evaluation import METRICS, parse_cases, render, safe_csv_cell, validate_schema, validate_template
 from app.models import (
-    Dataset, DatasetVersion, EvaluationResult, EvaluationRun, Experiment, HumanReview, JobEvent,
+    ApiKey, Dataset, DatasetVersion, EvaluationResult, EvaluationRun, Experiment, HumanReview, JobEvent,
     LoginSession, MetricResult, ModelConfig, Project, ProjectMember, Prompt, RegressionReport,
     PromptVersion, TestCase, User,
 )
@@ -772,5 +773,48 @@ def remove_member(project_id: str, member_user_id: str,
     if member is None:
         raise HTTPException(404, "Member not found")
     db.delete(member)
+    db.commit()
+    return {"ok": True}
+
+
+class ApiKeyInput(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    scopes: list[str] = Field(default_factory=lambda: ["read"])
+    expires_days: int | None = Field(default=90, ge=1, le=365)
+
+
+@app.get("/api/v1/auth/api-keys")
+def list_api_keys(identity: tuple[User, LoginSession] = Depends(current_session),
+                  db: Session = Depends(db_session)):
+    user = identity[0]
+    keys = db.scalars(select(ApiKey).where(ApiKey.user_id == user.id).order_by(ApiKey.created_at.desc())).all()
+    return {"items": [{"id": key.id, "name": key.name, "prefix": key.key_prefix,
+                       "scopes": key.scopes, "expires_at": key.expires_at,
+                       "last_used_at": key.last_used_at, "revoked_at": key.revoked_at}
+                      for key in keys]}
+
+
+@app.post("/api/v1/auth/api-keys", status_code=201)
+def create_api_key(data: ApiKeyInput, identity: tuple[User, LoginSession] = Depends(current_session),
+                   db: Session = Depends(db_session)):
+    if not data.scopes or len(set(data.scopes)) != len(data.scopes) or set(data.scopes) - {"read", "write"}:
+        raise HTTPException(422, "Scopes must be read and/or write")
+    raw = "evl_" + secrets.token_urlsafe(32)
+    key = ApiKey(user_id=identity[0].id, name=data.name, key_prefix=raw[:12],
+                 key_hash=digest(raw), scopes=data.scopes,
+                 expires_at=utcnow() + timedelta(days=data.expires_days) if data.expires_days else None)
+    db.add(key)
+    commit_or_conflict(db)
+    return {"id": key.id, "name": key.name, "prefix": key.key_prefix,
+            "scopes": key.scopes, "expires_at": key.expires_at, "api_key": raw}
+
+
+@app.delete("/api/v1/auth/api-keys/{key_id}")
+def revoke_api_key(key_id: str, identity: tuple[User, LoginSession] = Depends(current_session),
+                   db: Session = Depends(db_session)):
+    key = db.get(ApiKey, key_id)
+    if key is None or key.user_id != identity[0].id:
+        raise HTTPException(404, "API key not found")
+    key.revoked_at = utcnow()
     db.commit()
     return {"ok": True}

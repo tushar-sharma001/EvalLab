@@ -6,12 +6,12 @@ import secrets
 from datetime import timedelta, timezone
 
 from argon2 import PasswordHasher
-from fastapi import Cookie, Depends, HTTPException, Request
+from fastapi import Cookie, Depends, Header, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core import COOKIE_SECURE, db_session, utcnow
-from app.models import LoginSession, ProjectMember, User
+from app.models import ApiKey, LoginSession, ProjectMember, User
 
 hasher = PasswordHasher()
 
@@ -62,8 +62,35 @@ def current_session(
     return user, item
 
 
-def current_user(identity: tuple[User, LoginSession] = Depends(current_session)) -> User:
-    return identity[0]
+def current_user(
+    request: Request,
+    db: Session = Depends(db_session),
+    authorization: str | None = Header(default=None),
+    evallab_session: str | None = Cookie(default=None),
+) -> User:
+    if authorization is None:
+        return current_session(request, db, evallab_session)[0]
+    if not authorization.startswith("Bearer "):
+        raise HTTPException(401, "Invalid authorization header")
+    raw_key = authorization[7:]
+    if not raw_key.startswith("evl_") or len(raw_key) > 100:
+        raise HTTPException(401, "Invalid API key")
+    key = db.scalar(select(ApiKey).where(ApiKey.key_hash == digest(raw_key)))
+    if key is None or key.revoked_at is not None:
+        raise HTTPException(401, "Invalid API key")
+    if key.expires_at:
+        expires = key.expires_at.replace(tzinfo=timezone.utc) if key.expires_at.tzinfo is None else key.expires_at
+        if expires <= utcnow():
+            raise HTTPException(401, "API key expired")
+    required_scope = "read" if request.method in ("GET", "HEAD", "OPTIONS") else "write"
+    if required_scope not in key.scopes:
+        raise HTTPException(403, "API key scope does not allow this request")
+    user = db.get(User, key.user_id)
+    if user is None or not user.is_active:
+        raise HTTPException(401, "Account unavailable")
+    key.last_used_at = utcnow()
+    db.commit()
+    return user
 
 
 def require_project(db: Session, project_id: str, user: User, write: bool = False) -> ProjectMember:

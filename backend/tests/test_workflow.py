@@ -166,3 +166,25 @@ def test_project_member_permissions():
                           headers={"X-CSRF-Token": member["csrf_token"]},
                           json={"name": "Allowed", "model_identifier": "tiny"})
     assert allowed.status_code == 201, allowed.text
+
+
+def test_api_key_scopes_and_revocation():
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
+    browser = TestClient(app)
+    account = browser.post("/api/v1/auth/register", json={"email": "keyuser@example.com", "password": "testing-password-123"}).json()
+    csrf = {"X-CSRF-Token": account["csrf_token"]}
+    read_key = browser.post("/api/v1/auth/api-keys", headers=csrf,
+                            json={"name": "CI read", "scopes": ["read"]}).json()
+    assert read_key["api_key"].startswith("evl_")
+    assert "api_key" not in str(browser.get("/api/v1/auth/api-keys").json())
+    automation = TestClient(app)
+    read_header = {"Authorization": "Bearer " + read_key["api_key"]}
+    assert automation.get("/api/v1/projects", headers=read_header).status_code == 200
+    assert automation.post("/api/v1/projects", headers=read_header, json={"name": "No"}).status_code == 403
+    write_key = browser.post("/api/v1/auth/api-keys", headers=csrf,
+                             json={"name": "CI write", "scopes": ["read", "write"]}).json()
+    write_header = {"Authorization": "Bearer " + write_key["api_key"]}
+    assert automation.post("/api/v1/projects", headers=write_header, json={"name": "Yes"}).status_code == 201
+    assert browser.delete(f"/api/v1/auth/api-keys/{write_key['id']}", headers=csrf).status_code == 200
+    assert automation.get("/api/v1/projects", headers=write_header).status_code == 401

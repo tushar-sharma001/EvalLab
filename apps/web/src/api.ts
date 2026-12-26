@@ -9,7 +9,7 @@ export async function api<T = any>(path: string, options: RequestInit = {}): Pro
   const headers = new Headers(options.headers);
   if (options.body && !(options.body instanceof FormData)) headers.set("Content-Type", "application/json");
   if (options.method && !["GET", "HEAD"].includes(options.method)) headers.set("X-CSRF-Token", csrfToken);
-  const response = await fetch("/api/v1" + path, { ...options, headers, credentials: "include" });
+  const response = await fetch((import.meta.env.VITE_API_BASE_URL || "/api/v1") + path, { ...options, headers, credentials: "include" });
   if (!response.ok) {
     const detail = await response.json().catch(() => ({}));
     throw new Error(typeof detail.error?.message === "string" ? detail.error.message : typeof detail.detail === "string" ? detail.detail : `Request failed (${response.status})`);

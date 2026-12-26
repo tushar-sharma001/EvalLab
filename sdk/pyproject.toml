@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "evallab-client"
+version = "0.1.0"
+description = "Python SDK and CLI for EvalLab"
+requires-python = ">=3.10"
+dependencies = ["httpx==0.29.0", "PyYAML==6.0.5"]
+
+[project.scripts]
+evallab = "evallab.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
