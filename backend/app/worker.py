@@ -31,6 +31,8 @@ def process_one() -> bool:
         prompt = db.get(PromptVersion, config["prompt_version_id"])
         cases = db.scalars(select(TestCase).where(TestCase.dataset_version_id == config["dataset_version_id"]).order_by(TestCase.case_key)).all()
         for case in cases:
+            if "case_ids" in config and case.id not in config["case_ids"]:
+                continue
             db.refresh(run)
             if run.cancel_requested:
                 run.status, run.finished_at = "cancelled", utcnow()
@@ -52,7 +54,7 @@ def process_one() -> bool:
                 db.add(result)
                 db.flush()
                 for metric in config["metrics"]:
-                    score = score_metric(metric, generated.text, case)
+                    score = score_metric(metric, generated.text, case, config.get("metric_configs", {}).get(metric))
                     db.add(MetricResult(result_id=result.id, metric_id=metric, metric_version=score.version,
                                         status=score.status, score=score.score, explanation=score.explanation,
                                         duration_ms=score.duration_ms))

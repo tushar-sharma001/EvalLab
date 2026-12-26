@@ -1,6 +1,6 @@
 # EvalLab
 
-**Evaluate before you deploy.** EvalLab is a local-first LLM evaluation platform under active development. The current slice can register users, isolate projects, configure local Ollama models, import versioned datasets, version prompts, run background evaluations, compute deterministic scores, inspect stored results and export JSON reports. It contains no fabricated benchmark results.
+**Evaluate before you deploy.** EvalLab is a local-first LLM evaluation platform under active development. The current slice can register users, isolate projects, configure local Ollama models, import versioned datasets, version prompts, run background evaluations, compute deterministic scores, inspect stored results, retry failed cases, compare runs with regression rules, and export JSON, JSONL, CSV or printable HTML reports. It contains no fabricated benchmark results.
 
 ## Run locally
 
@@ -59,7 +59,7 @@ CI runs these checks on GitHub. See [architecture](docs/architecture.md), [datab
 
 ## Current limitations
 
-This is an initial working slice, not the full product specification. It currently supports one Ollama model per experiment, one trial per case, JSON export, and five deterministic metrics. Regression reports, human reviews, RAG metrics, LLM judges, other providers, API keys, CLI/SDK, and container deployment are pending. The design documents describe the target architecture; the running API is authoritative for implemented endpoints. Provider errors are stored per case. A local model and sufficient hardware are required to execute a model-based run.
+This is an initial working slice, not the full product specification. It currently supports one Ollama model per experiment, one trial per case and five deterministic metrics. Human reviews, RAG metrics, LLM judges, other providers, API keys, CLI/SDK, and container deployment are pending. The design documents describe the target architecture; the running API is authoritative for implemented endpoints. Provider errors are stored per case. A local model and sufficient hardware are required to execute a model-based run.
 
 ## License
 

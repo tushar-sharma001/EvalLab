@@ -32,3 +32,11 @@ def test_import_duplicate_and_render():
         parse_cases(b'case_key,user_input\n1,a\n1,b\n', "test.csv")
     with pytest.raises(ValueError, match="Unknown"):
         validate_template("{{secret}}")
+
+
+def test_json_schema_metric():
+    schema = {"type": "object", "required": ["ok"], "properties": {"ok": {"type": "boolean"}}}
+    good = score_metric("json_schema", '{"ok":true}', Case(), {"schema": schema})
+    bad = score_metric("json_schema", '{"ok":"yes"}', Case(), {"schema": schema})
+    assert good.score == 1.0
+    assert bad.score == 0.0

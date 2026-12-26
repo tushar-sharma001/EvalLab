@@ -1,15 +1,18 @@
 from __future__ import annotations
 
-import hashlib
+import csv
+import html
+import io
 import json
 import re
 import secrets
-from collections import defaultdict
 
 from argon2.exceptions import VerifyMismatchError
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
+from jsonschema import Draft202012Validator, SchemaError
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -19,10 +22,11 @@ from app.core import FRONTEND_ORIGIN, MAX_CASES, MAX_IMPORT_BYTES, db_session, u
 from app.evaluation import METRICS, parse_cases, validate_template
 from app.models import (
     Dataset, DatasetVersion, EvaluationResult, EvaluationRun, Experiment, JobEvent,
-    LoginSession, MetricResult, ModelConfig, Project, ProjectMember, Prompt,
+    LoginSession, MetricResult, ModelConfig, Project, ProjectMember, Prompt, RegressionReport,
     PromptVersion, TestCase, User,
 )
 from app.provider import test_connection, validate_ollama_endpoint
+from app.comparison import compare
 
 app = FastAPI(title="EvalLab API", version="0.1.0")
 app.add_middleware(CORSMiddleware, allow_origins=[FRONTEND_ORIGIN], allow_credentials=True,
@@ -64,6 +68,7 @@ class ExperimentInput(Named):
     prompt_version_id: str
     model_id: str
     metrics: list[str] = Field(min_length=1)
+    metric_configs: dict[str, dict] = Field(default_factory=dict)
 
 
 def project_data(project: Project) -> dict:
@@ -340,7 +345,7 @@ def list_experiments(project_id: str, user: User = Depends(current_user), db: Se
     scoped(db, project_id, user)
     items = db.scalars(select(Experiment).where(Experiment.project_id == project_id).order_by(Experiment.created_at.desc())).all()
     return {"items": [{"id": x.id, "name": x.name, "dataset_version_id": x.dataset_version_id,
-                       "prompt_version_id": x.prompt_version_id, "model_id": x.model_id, "metrics": x.metrics} for x in items]}
+                       "prompt_version_id": x.prompt_version_id, "model_id": x.model_id, "metrics": x.metrics, "metric_configs": x.metric_configs} for x in items]}
 
 
 @app.post("/api/v1/projects/{project_id}/experiments", status_code=201)
@@ -355,6 +360,16 @@ def add_experiment(project_id: str, data: ExperimentInput, user: User = Depends(
         raise HTTPException(422, "Dataset version, prompt version and model must belong to this project")
     if len(set(data.metrics)) != len(data.metrics) or any(x not in METRICS for x in data.metrics):
         raise HTTPException(422, "Unknown or duplicate metric")
+    if set(data.metric_configs) - set(data.metrics):
+        raise HTTPException(422, "Metric configuration must match selected metrics")
+    if "json_schema" in data.metrics:
+        schema = data.metric_configs.get("json_schema", {}).get("schema")
+        if schema is None:
+            raise HTTPException(422, "json_schema requires a schema")
+        try:
+            Draft202012Validator.check_schema(schema)
+        except SchemaError as exc:
+            raise HTTPException(422, f"Invalid JSON Schema: {exc.message}") from exc
     item = Experiment(project_id=project_id, **data.model_dump())
     db.add(item)
     db.commit()
@@ -378,7 +393,8 @@ def start_run(project_id: str, experiment_id: str, idempotency_key: str = Header
     snapshot = {"dataset_version_id": version.id, "dataset_sha256": version.content_sha256,
                 "prompt_version_id": prompt.id, "model_id": model.id, "model_identifier": model.model_identifier,
                 "endpoint": model.endpoint, "temperature": model.temperature, "max_tokens": model.max_tokens,
-                "timeout_seconds": model.timeout_seconds, "metrics": experiment.metrics}
+                "timeout_seconds": model.timeout_seconds, "metrics": experiment.metrics,
+                "metric_configs": experiment.metric_configs}
     run = EvaluationRun(project_id=project_id, experiment_id=experiment.id, config_snapshot=snapshot,
                         idempotency_key=idempotency_key, total_units=version.case_count)
     db.add(run)
@@ -451,12 +467,35 @@ def get_result(project_id: str, result_id: str, user: User = Depends(current_use
 
 
 @app.get("/api/v1/projects/{project_id}/runs/{run_id}/export")
-def export_run(project_id: str, run_id: str, user: User = Depends(current_user), db: Session = Depends(db_session)):
+def export_run(project_id: str, run_id: str, format: str = "json",
+               user: User = Depends(current_user), db: Session = Depends(db_session)):
     run = owned(db, EvaluationRun, run_id, project_id, user)
     results = db.scalars(select(EvaluationResult).where(EvaluationResult.run_id == run_id)).all()
-    return {"run": {**run_data(run), "config_snapshot": run.config_snapshot},
-            "results": [result_data(db, item) for item in results],
-            "limitations": ["Token usage comes from the provider when supplied.", "Lexical similarity does not verify factual correctness."]}
+    manifest = {"run": {**run_data(run), "config_snapshot": run.config_snapshot},
+                "limitations": ["Token usage comes from the provider when supplied.",
+                                "Lexical similarity does not verify factual correctness."]}
+    rows = [result_data(db, item) for item in results]
+    if format == "json":
+        return {**manifest, "results": rows}
+    if format == "jsonl":
+        lines = [json.dumps({"manifest": jsonable_encoder(manifest)})]
+        lines.extend(json.dumps({"result": jsonable_encoder(row)}) for row in rows)
+        return Response("\n".join(lines) + "\n", media_type="application/x-ndjson")
+    if format == "csv":
+        output = io.StringIO()
+        writer = csv.DictWriter(output, fieldnames=["case_key", "status", "actual_output", "expected_output", "latency_ms", "metrics"])
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({key: json.dumps(row[key]) if key == "metrics" else row.get(key) for key in writer.fieldnames})
+        return Response(output.getvalue(), media_type="text/csv")
+    if format == "html":
+        parts = ["<!doctype html><html><head><meta charset='utf-8'><title>EvalLab report</title><style>body{font:14px system-ui;max-width:960px;margin:40px auto;color:#1d2329}pre{white-space:pre-wrap;border:1px solid #ddd;padding:12px}article{border-top:1px solid #ddd;margin-top:20px}</style></head><body><h1>EvalLab run report</h1>"]
+        parts.append("<h2>Manifest</h2><pre>" + html.escape(json.dumps(jsonable_encoder(manifest), indent=2)) + "</pre>")
+        for row in rows:
+            parts.append("<article><h2>Case " + html.escape(row["case_key"]) + "</h2><pre>" + html.escape(json.dumps(jsonable_encoder(row), indent=2)) + "</pre></article>")
+        parts.append("</body></html>")
+        return Response("".join(parts), media_type="text/html")
+    raise HTTPException(422, "Format must be json, jsonl, csv or html")
 
 
 @app.get("/api/v1/projects/{project_id}/dashboard")
@@ -466,3 +505,97 @@ def dashboard(project_id: str, user: User = Depends(current_user), db: Session =
     return {"total_runs": len(runs), "evaluated_cases": sum(x.completed_units for x in runs),
             "failed_cases": sum(x.failed_units for x in runs),
             "recent_runs": [run_data(x) for x in sorted(runs, key=lambda r: r.created_at, reverse=True)[:10]]}
+
+
+class ComparisonInput(BaseModel):
+    baseline_run_id: str
+    candidate_run_id: str
+    rules: list[dict] = Field(default_factory=list)
+
+
+def comparison_runs(db: Session, project_id: str, user: User, data: ComparisonInput):
+    baseline = owned(db, EvaluationRun, data.baseline_run_id, project_id, user)
+    candidate = owned(db, EvaluationRun, data.candidate_run_id, project_id, user)
+    if baseline.status not in ("completed", "completed_with_errors") or candidate.status not in ("completed", "completed_with_errors"):
+        raise HTTPException(409, "Both runs must be finished")
+    for rule in data.rules:
+        if rule.get("kind") not in ("min_mean", "max_drop", "max_p95_latency_ms", "no_new_failures"):
+            raise HTTPException(422, "Unsupported regression rule")
+        if rule["kind"] != "no_new_failures" and (not isinstance(rule.get("value"), (int, float)) or rule["value"] < 0):
+            raise HTTPException(422, "Rule value must be nonnegative")
+    return baseline, candidate
+
+
+@app.post("/api/v1/projects/{project_id}/comparisons")
+def compare_runs(project_id: str, data: ComparisonInput, user: User = Depends(current_user), db: Session = Depends(db_session)):
+    baseline, candidate = comparison_runs(db, project_id, user, data)
+    return compare(db, baseline, candidate, data.rules)
+
+
+@app.post("/api/v1/projects/{project_id}/regressions", status_code=201)
+def save_regression(project_id: str, data: ComparisonInput, user: User = Depends(current_user), db: Session = Depends(db_session)):
+    baseline, candidate = comparison_runs(db, project_id, user, data)
+    report = compare(db, baseline, candidate, data.rules)
+    item = RegressionReport(project_id=project_id, baseline_run_id=baseline.id, candidate_run_id=candidate.id,
+                            outcome=report["outcome"], report_json=report)
+    db.add(item)
+    db.commit()
+    return {"id": item.id, **report}
+
+
+@app.get("/api/v1/projects/{project_id}/regressions/{report_id}")
+def get_regression(project_id: str, report_id: str, user: User = Depends(current_user), db: Session = Depends(db_session)):
+    item = owned(db, RegressionReport, report_id, project_id, user)
+    return {"id": item.id, **item.report_json}
+
+
+@app.post("/api/v1/projects/{project_id}/results/{result_id}/retry", status_code=202)
+def retry_result(project_id: str, result_id: str, idempotency_key: str = Header(..., alias="Idempotency-Key"),
+                 user: User = Depends(current_user), db: Session = Depends(db_session)):
+    scoped(db, project_id, user, True)
+    result = db.get(EvaluationResult, result_id)
+    original = db.get(EvaluationRun, result.run_id) if result else None
+    if original is None or original.project_id != project_id:
+        raise HTTPException(404, "Result not found")
+    if result.status != "failed":
+        raise HTTPException(409, "Only failed cases can be retried")
+    if not 1 <= len(idempotency_key) <= 120:
+        raise HTTPException(422, "Invalid idempotency key")
+    existing = db.scalar(select(EvaluationRun).where(EvaluationRun.project_id == project_id, EvaluationRun.idempotency_key == idempotency_key))
+    if existing:
+        if existing.config_snapshot.get("retry_of_result_id") != result_id:
+            raise HTTPException(409, "Idempotency key used for another request")
+        return run_data(existing)
+    snapshot = {**original.config_snapshot, "case_ids": [result.test_case_id], "retry_of_result_id": result.id}
+    retry = EvaluationRun(project_id=project_id, experiment_id=original.experiment_id,
+                          config_snapshot=snapshot, idempotency_key=idempotency_key, total_units=1)
+    db.add(retry)
+    db.flush()
+    db.add(JobEvent(run_id=retry.id, kind="queued", message="Failed case retry queued"))
+    commit_or_conflict(db)
+    return run_data(retry)
+
+
+@app.get("/api/v1/projects/{project_id}/dataset-versions/{version_id}/export")
+def export_dataset_version(project_id: str, version_id: str, format: str = "jsonl",
+                           user: User = Depends(current_user), db: Session = Depends(db_session)):
+    scoped(db, project_id, user)
+    version = db.get(DatasetVersion, version_id)
+    dataset = db.get(Dataset, version.dataset_id) if version else None
+    if dataset is None or dataset.project_id != project_id:
+        raise HTTPException(404, "Dataset version not found")
+    cases = db.scalars(select(TestCase).where(TestCase.dataset_version_id == version_id).order_by(TestCase.case_key)).all()
+    rows = [{"case_key": x.case_key, "user_input": x.user_input, "expected_output": x.expected_output,
+             "reference_answer": x.reference_answer, "metadata": x.metadata_json} for x in cases]
+    if format == "json":
+        return {"version_id": version_id, "content_sha256": version.content_sha256, "cases": rows}
+    if format == "jsonl":
+        return Response("".join(json.dumps(row) + "\n" for row in rows), media_type="application/x-ndjson")
+    if format == "csv":
+        output = io.StringIO()
+        writer = csv.DictWriter(output, fieldnames=["case_key", "user_input", "expected_output", "reference_answer"])
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({key: row[key] for key in writer.fieldnames})
+        return Response(output.getvalue(), media_type="text/csv")
+    raise HTTPException(422, "Format must be json, jsonl or csv")

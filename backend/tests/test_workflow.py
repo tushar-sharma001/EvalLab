@@ -64,3 +64,37 @@ def test_project_isolation_and_evaluation(monkeypatch):
     report = client.get(f"/api/v1/projects/{pid}/runs/{run_id}/export").json()
     assert len(report["results"]) == 2
     assert "password" not in str(report).lower()
+
+    changed = client.post(run_url, headers={**headers_a, "Idempotency-Key": str(uuid.uuid4())})
+    assert changed.status_code == 202
+    changed_id = changed.json()["id"]
+    monkeypatch.setattr(worker, "generate", lambda model, system, user: Generation("different", 25.0, 3, 1))
+    assert worker.process_one()
+    comparison = client.post(f"/api/v1/projects/{pid}/regressions", headers=headers_a,
+                             json={"baseline_run_id": run_id, "candidate_run_id": changed_id,
+                                   "rules": [{"kind": "min_mean", "metric_id": "exact_match", "value": 1.0},
+                                             {"kind": "no_new_failures"}]})
+    assert comparison.status_code == 201, comparison.text
+    report = comparison.json()
+    assert report["outcome"] == "fail"
+    assert report["metric_changes"]["exact_match"]["delta"] == -1.0
+    assert client.get(f"/api/v1/projects/{pid}/regressions/{report['id']}").status_code == 200
+    assert client.get(f"/api/v1/projects/{pid}/runs/{run_id}/export?format=csv").status_code == 200
+    assert client.get(f"/api/v1/projects/{pid}/runs/{run_id}/export?format=jsonl").status_code == 200
+    assert client.get(f"/api/v1/projects/{pid}/runs/{run_id}/export?format=html").status_code == 200
+
+    failed = client.post(run_url, headers={**headers_a, "Idempotency-Key": str(uuid.uuid4())})
+    failed_id = failed.json()["id"]
+    def fail_provider(model, system, user):
+        raise RuntimeError("provider unavailable")
+    monkeypatch.setattr(worker, "generate", fail_provider)
+    assert worker.process_one()
+    failed_results = client.get(f"/api/v1/projects/{pid}/runs/{failed_id}/results").json()["items"]
+    assert all(item["status"] == "failed" for item in failed_results)
+    retry = client.post(f"/api/v1/projects/{pid}/results/{failed_results[0]['id']}/retry",
+                        headers={**headers_a, "Idempotency-Key": str(uuid.uuid4())})
+    assert retry.status_code == 202, retry.text
+    monkeypatch.setattr(worker, "generate", lambda model, system, user: Generation("world", 10.0, 3, 1))
+    assert worker.process_one()
+    retry_run = client.get(f"/api/v1/projects/{pid}/runs/{retry.json()['id']}").json()
+    assert retry_run["completed_units"] == 1

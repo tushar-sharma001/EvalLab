@@ -126,6 +126,7 @@ class Experiment(Base):
     prompt_version_id: Mapped[str] = mapped_column(ForeignKey("prompt_versions.id"))
     model_id: Mapped[str] = mapped_column(ForeignKey("models.id"))
     metrics: Mapped[list] = mapped_column(JSON)
+    metric_configs: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
@@ -184,4 +185,15 @@ class JobEvent(Base):
     run_id: Mapped[str] = mapped_column(ForeignKey("evaluation_runs.id"), index=True)
     kind: Mapped[str] = mapped_column(String(32))
     message: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class RegressionReport(Base):
+    __tablename__ = "regression_reports"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), index=True)
+    baseline_run_id: Mapped[str] = mapped_column(ForeignKey("evaluation_runs.id"))
+    candidate_run_id: Mapped[str] = mapped_column(ForeignKey("evaluation_runs.id"))
+    outcome: Mapped[str] = mapped_column(String(20))
+    report_json: Mapped[dict] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
