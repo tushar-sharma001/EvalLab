@@ -1,5 +1,66 @@
 # EvalLab
 
-Evaluate before you deploy.
+**Evaluate before you deploy.** EvalLab is a local-first LLM evaluation platform under active development. The current slice can register users, isolate projects, configure local Ollama models, import versioned datasets, version prompts, run background evaluations, compute deterministic scores, inspect stored results and export JSON reports. It contains no fabricated benchmark results.
 
-EvalLab is an open-source, local-first platform for reproducible LLM evaluation. Development is in progress. See `docs/` for the design and implementation status.
+## Run locally
+
+Requires Python 3.12+, Node 22+, and Ollama only for model-based runs. Ollama is not installed or downloaded automatically. Install a CPU-compatible model using Ollama's own instructions, then use its exact model ID in EvalLab.
+
+```bash
+cd backend
+python -m venv .venv
+# Activate the virtual environment for your shell.
+python -m pip install -r requirements.txt
+alembic upgrade head
+uvicorn app.main:app --reload
+```
+
+In a second shell:
+
+```bash
+cd backend
+python -m app.worker
+```
+
+In a third shell:
+
+```bash
+cd apps/web
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173`. API docs are at `http://localhost:8000/docs`. SQLite is the default. The worker is required to execute queued runs. Start with one worker when using SQLite.
+
+## Dataset format
+
+CSV, JSON and JSONL imports require `user_input`; optional fields are `case_key`, `expected_output`, `reference_answer`, and JSON `metadata`. Each import creates a complete immutable version. Example CSV:
+
+```csv
+case_key,user_input,expected_output
+qa-1,What is 2+2?,4
+```
+
+No private data is sent outside your machine when using loopback Ollama. Confirm the model endpoint and local Ollama configuration before using sensitive datasets.
+
+## Verify
+
+```bash
+cd backend
+python -m pip install -r requirements-dev.txt
+alembic upgrade head
+pytest -q
+cd ../apps/web
+npm install
+npm run build
+```
+
+CI runs these checks on GitHub. See [architecture](docs/architecture.md), [database design](docs/database.md), [API contract](docs/api.md), and [roadmap](docs/roadmap.md).
+
+## Current limitations
+
+This is an initial working slice, not the full product specification. It currently supports one Ollama model per experiment, one trial per case, JSON export, and five deterministic metrics. Regression reports, human reviews, RAG metrics, LLM judges, other providers, API keys, CLI/SDK, and container deployment are pending. The design documents describe the target architecture; the running API is authoritative for implemented endpoints. Provider errors are stored per case. A local model and sufficient hardware are required to execute a model-based run.
+
+## License
+
+MIT; see [LICENSE](LICENSE).

@@ -1,0 +1,34 @@
+import pytest
+
+from app.evaluation import parse_cases, render, score_metric, validate_template
+
+
+class Case:
+    user_input = "Hello"
+    expected_output = "World"
+    reference_answer = "red blue"
+
+
+def test_missing_reference_is_unavailable():
+    case = Case()
+    case.expected_output = None
+    score = score_metric("exact_match", "anything", case)
+    assert score.status == "unavailable"
+    assert score.score is None
+
+
+def test_json_and_token_scores():
+    assert score_metric("json_validity", '{"ok":true}', Case()).score == 1
+    assert score_metric("json_validity", "{", Case()).score == 0
+    assert score_metric("token_f1", "red green", Case()).score == 0.5
+
+
+def test_import_duplicate_and_render():
+    cases, checksum = parse_cases(b'case_key,user_input\n1,Hello\n', "test.csv")
+    assert len(checksum) == 64
+    assert cases[0]["case_key"] == "1"
+    assert render("Input: {{user_input}}", Case()) == "Input: Hello"
+    with pytest.raises(ValueError, match="Duplicate"):
+        parse_cases(b'case_key,user_input\n1,a\n1,b\n', "test.csv")
+    with pytest.raises(ValueError, match="Unknown"):
+        validate_template("{{secret}}")

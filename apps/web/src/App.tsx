@@ -1,0 +1,108 @@
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Activity, Database, FlaskConical, LayoutDashboard, LogOut, Play, Settings2, TextCursorInput, Workflow } from "lucide-react";
+import { api, restoreSession, setCsrf, type Item } from "./api";
+
+type Section = "Overview" | "Models" | "Datasets" | "Prompts" | "Experiments" | "Results";
+const sections: { name: Section; icon: typeof Activity }[] = [
+  { name: "Overview", icon: LayoutDashboard }, { name: "Models", icon: Settings2 },
+  { name: "Datasets", icon: Database }, { name: "Prompts", icon: TextCursorInput },
+  { name: "Experiments", icon: FlaskConical }, { name: "Results", icon: Activity },
+];
+
+function useList(path: string, dependency: unknown) {
+  const [items, setItems] = useState<Item[]>([]);
+  const [error, setError] = useState("");
+  const refresh = () => api<{items: Item[]}>(path).then(x => { setItems(x.items); setError(""); }).catch(e => setError(e.message));
+  useEffect(() => { if (path) refresh(); }, [path, dependency]);
+  return { items, error, refresh };
+}
+
+function Message({ text }: {text: string}) { return text ? <p className="error" role="alert">{text}</p> : null; }
+
+function Auth({ onLogin }: {onLogin: (user: Item) => void}) {
+  const [register, setRegister] = useState(false);
+  const [error, setError] = useState("");
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    try {
+      const data = await api<{user: Item; csrf_token: string}>(register ? "/auth/register" : "/auth/login", {
+        method: "POST", body: JSON.stringify({email: form.get("email"), password: form.get("password"), display_name: form.get("name")}),
+      });
+      setCsrf(data.csrf_token); onLogin(data.user);
+    } catch (e) { setError((e as Error).message); }
+  }
+  return <div className="auth-layout"><div className="auth-intro"><div className="brand">E<span>／</span> EvalLab</div><h1>Evaluate before you deploy.</h1><p>Test prompts, benchmark local models, and inspect regressions with reproducible evaluations.</p><a href="https://github.com/tushar-sharma001/EvalLab#readme">Read the documentation ↗</a></div><div className="auth-panel"><h2>{register ? "Create your account" : "Sign in"}</h2><p>Use your local EvalLab workspace.</p><form onSubmit={submit}>{register && <label>Name<input name="name" required maxLength={120} /></label>}<label>Email<input name="email" type="email" required /></label><label>Password<input name="password" type="password" required minLength={12} /></label><Message text={error}/><button className="primary" type="submit">{register ? "Create account" : "Sign in"}</button></form><button className="link-button" onClick={() => {setRegister(!register); setError("");}}>{register ? "Already have an account? Sign in" : "New to EvalLab? Create an account"}</button></div></div>;
+}
+
+function Card({ label, value }: {label: string; value: string | number}) { return <div className="stat"><span>{label}</span><strong>{value}</strong></div>; }
+function Empty({ children }: {children: ReactNode}) { return <div className="empty">{children}</div>; }
+
+function ModelPage({ project }: {project: string}) {
+  const list = useList(`/projects/${project}/models`, project);
+  const [error, setError] = useState("");
+  async function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const form = new FormData(event.currentTarget);
+    try { await api(`/projects/${project}/models`, {method:"POST", body:JSON.stringify(Object.fromEntries(form))}); event.currentTarget.reset(); list.refresh(); setError(""); }
+    catch(e) {setError((e as Error).message);}
+  }
+  async function check(id: string) { try { const x = await api<Item>(`/projects/${project}/models/${id}/connection-test`, {method:"POST"}); alert(x.model_available ? "Model available in Ollama" : "Ollama responded, but model is not installed"); } catch(e) {setError((e as Error).message);} }
+  return <><div className="page-heading"><h1>Models</h1><p>Connect a model served by Ollama. Model downloads are managed in Ollama.</p></div><form className="form-row" onSubmit={create}><label>Name<input name="name" placeholder="Local model" required /></label><label>Model ID<input name="model_identifier" placeholder="llama3.2:3b" required /></label><label>Endpoint<input name="endpoint" defaultValue="http://localhost:11434" required /></label><button className="primary">Add model</button></form><Message text={error || list.error}/><div className="table-wrap"><table><thead><tr><th>Name</th><th>Model ID</th><th>Endpoint</th><th></th></tr></thead><tbody>{list.items.map(x => <tr key={x.id}><td>{x.name}</td><td><code>{x.model_identifier}</code></td><td><code>{x.endpoint}</code></td><td><button onClick={() => check(x.id)}>Test connection</button></td></tr>)}</tbody></table>{!list.items.length && <Empty>Add an Ollama model to begin evaluations.</Empty>}</div></>;
+}
+
+function DatasetPage({ project }: {project: string}) {
+  const list = useList(`/projects/${project}/datasets`, project);
+  const [error, setError] = useState("");
+  async function create(event: FormEvent<HTMLFormElement>) { event.preventDefault(); const form = new FormData(event.currentTarget); try {await api(`/projects/${project}/datasets`,{method:"POST",body:JSON.stringify({name:form.get("name")})}); event.currentTarget.reset(); list.refresh(); setError("");} catch(e){setError((e as Error).message);} }
+  async function upload(id: string, file?: File) { if(!file)return; const body = new FormData(); body.append("file",file); try {await api(`/projects/${project}/datasets/${id}/imports`,{method:"POST",body}); list.refresh(); setError("");} catch(e){setError((e as Error).message);} }
+  return <><div className="page-heading"><h1>Datasets</h1><p>Import CSV, JSON or JSONL cases. Every import creates an immutable version.</p></div><form className="form-row" onSubmit={create}><label>Dataset name<input name="name" placeholder="Invoice extraction" required /></label><button className="primary">Create dataset</button></form><Message text={error || list.error}/><div className="table-wrap"><table><thead><tr><th>Name</th><th>Current version</th><th>Import cases</th></tr></thead><tbody>{list.items.map(x=><tr key={x.id}><td>{x.name}</td><td><code>{x.current_version_id || "No version"}</code></td><td><input aria-label={`Import cases into ${x.name}`} type="file" accept=".csv,.json,.jsonl" onChange={e=>upload(x.id,e.target.files?.[0])}/></td></tr>)}</tbody></table>{!list.items.length && <Empty>Create a dataset, then import cases.</Empty>}</div><p className="hint">Required column: <code>user_input</code>. Optional: <code>case_key</code>, <code>expected_output</code>, <code>reference_answer</code>.</p></>;
+}
+
+function PromptPage({ project }: {project: string}) {
+  const list = useList(`/projects/${project}/prompts`, project);
+  const [error,setError]=useState("");
+  async function create(event: FormEvent<HTMLFormElement>) {event.preventDefault();const form=new FormData(event.currentTarget);try{await api(`/projects/${project}/prompts`,{method:"POST",body:JSON.stringify(Object.fromEntries(form))});event.currentTarget.reset();list.refresh();setError("");}catch(e){setError((e as Error).message);}}
+  return <><div className="page-heading"><h1>Prompts</h1><p>Templates use <code>{"{{user_input}}"}</code>, <code>{"{{expected_output}}"}</code> and <code>{"{{reference_answer}}"}</code>.</p></div><form className="stack-form" onSubmit={create}><label>Name<input name="name" required placeholder="Extraction prompt" /></label><label>System template<textarea name="system_template" rows={3} /></label><label>User template<textarea name="user_template" rows={4} defaultValue={"{{user_input}}"} required /></label><button className="primary">Create prompt</button></form><Message text={error || list.error}/><div className="table-wrap"><table><thead><tr><th>Name</th><th>Current version</th></tr></thead><tbody>{list.items.map(x=><tr key={x.id}><td>{x.name}</td><td><code>{x.current_version_id}</code></td></tr>)}</tbody></table>{!list.items.length && <Empty>Create a prompt to configure an experiment.</Empty>}</div></>;
+}
+
+function ExperimentPage({project,onRun}:{project:string;onRun:(id:string)=>void}) {
+  const datasets=useList(`/projects/${project}/datasets`,project);
+  const prompts=useList(`/projects/${project}/prompts`,project);
+  const models=useList(`/projects/${project}/models`,project);
+  const experiments=useList(`/projects/${project}/experiments`,project);
+  const [error,setError]=useState("");
+  async function create(event:FormEvent<HTMLFormElement>){event.preventDefault();const form=new FormData(event.currentTarget);try{await api(`/projects/${project}/experiments`,{method:"POST",body:JSON.stringify({name:form.get("name"),dataset_version_id:form.get("dataset_version_id"),prompt_version_id:form.get("prompt_version_id"),model_id:form.get("model_id"),metrics:form.getAll("metrics")})});event.currentTarget.reset();experiments.refresh();setError("");}catch(e){setError((e as Error).message);}}
+  async function run(id:string){try{const x=await api<Item>(`/projects/${project}/experiments/${id}/runs`,{method:"POST",headers:{"Idempotency-Key":crypto.randomUUID()}});onRun(x.id);setError("");}catch(e){setError((e as Error).message);}}
+  return <><div className="page-heading"><h1>Experiments</h1><p>Each run freezes its dataset, prompt, model settings and metrics.</p></div><form className="stack-form" onSubmit={create}><label>Name<input name="name" required placeholder="Baseline evaluation" /></label><div className="form-row"><label>Dataset version<select name="dataset_version_id" required><option value="">Select dataset</option>{datasets.items.filter(x=>x.current_version_id).map(x=><option key={x.id} value={x.current_version_id}>{x.name}</option>)}</select></label><label>Prompt version<select name="prompt_version_id" required><option value="">Select prompt</option>{prompts.items.map(x=><option key={x.id} value={x.current_version_id}>{x.name}</option>)}</select></label><label>Model<select name="model_id" required><option value="">Select model</option>{models.items.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label></div><fieldset><legend>Metrics</legend>{["exact_match","normalized_exact_match","json_validity","json_schema","token_f1"].map(x=><label className="check" key={x}><input type="checkbox" name="metrics" value={x} defaultChecked={x==="exact_match"}/>{x}</label>)}</fieldset><button className="primary">Create experiment</button></form><Message text={error || experiments.error}/><div className="table-wrap"><table><thead><tr><th>Name</th><th>Metrics</th><th></th></tr></thead><tbody>{experiments.items.map(x=><tr key={x.id}><td>{x.name}</td><td>{x.metrics.join(", ")}</td><td><button onClick={()=>run(x.id)}><Play size={14}/> Run</button></td></tr>)}</tbody></table>{!experiments.items.length && <Empty>Configure an experiment after adding a model, dataset and prompt.</Empty>}</div></>;
+}
+
+function ResultsPage({project,selectedRun}:{project:string;selectedRun:string|null}) {
+  const runs=useList(`/projects/${project}/runs`,project);
+  const [runId,setRunId]=useState(selectedRun || "");
+  const [results,setResults]=useState<Item[]>([]);
+  const [detail,setDetail]=useState<Item|null>(null);
+  const [error,setError]=useState("");
+  useEffect(()=>{if(selectedRun)setRunId(selectedRun);},[selectedRun]);
+  useEffect(()=>{if(!runId)return;let active=true;const poll=()=>{api<{items:Item[]}>(`/projects/${project}/runs/${runId}/results`).then(x=>{if(active)setResults(x.items);}).catch(e=>{if(active)setError(e.message);});runs.refresh();};poll();const timer=setInterval(poll,3000);return()=>{active=false;clearInterval(timer);};},[project,runId]);
+  async function cancel(){try{await api(`/projects/${project}/runs/${runId}/cancel`,{method:"POST"});runs.refresh();}catch(e){setError((e as Error).message);}}
+  const current=runs.items.find(x=>x.id===runId);
+  return <><div className="page-heading"><h1>Results</h1><p>Stored model responses and metric scores. Runs refresh while the worker is active.</p></div><div className="toolbar"><select aria-label="Select run" value={runId} onChange={e=>{setRunId(e.target.value);setDetail(null);}}><option value="">Select run</option>{runs.items.map(x=><option value={x.id} key={x.id}>{x.id.slice(0,8)} · {x.status}</option>)}</select>{current && <span className="status">{current.status} · {current.completed_units + current.failed_units}/{current.total_units}</span>}{current && ["queued","running"].includes(current.status) && <button onClick={cancel}>Cancel run</button>}{current && <a className="button" href={`/api/v1/projects/${project}/runs/${runId}/export`} target="_blank">Export JSON</a>}</div><Message text={error || runs.error}/><div className="table-wrap"><table><thead><tr><th>Case</th><th>Status</th><th>Scores</th><th>Latency</th></tr></thead><tbody>{results.map(x=><tr key={x.id} onClick={()=>setDetail(x)} className="clickable"><td>{x.case_key}</td><td>{x.status}</td><td>{x.metrics.map((m:Item)=>`${m.id}: ${m.score ?? m.status}`).join(" · ")}</td><td>{x.latency_ms == null ? "—" : Math.round(x.latency_ms)+" ms"}</td></tr>)}</tbody></table>{!results.length && <Empty>{runId ? "No results recorded yet." : "Select a run to inspect results."}</Empty>}</div>{detail && <div className="inspector"><div className="inspector-head"><h2>Case {detail.case_key}</h2><button onClick={()=>setDetail(null)}>Close</button></div><h3>Input</h3><pre>{detail.user_input}</pre><h3>Rendered prompt</h3><pre>{detail.rendered_prompt}</pre><h3>Expected</h3><pre>{detail.expected_output ?? "Not supplied"}</pre><h3>Actual</h3><pre>{detail.actual_output ?? detail.error_message ?? "No output"}</pre><h3>Metrics</h3>{detail.metrics.map((m:Item)=><p key={m.id}>{m.id}: {m.score ?? m.status} {m.explanation && "· "+m.explanation}</p>)}</div>}</>;
+}
+
+export default function App(){
+  const [user,setUser]=useState<Item|null>(null);const [loading,setLoading]=useState(true);const [projects,setProjects]=useState<Item[]>([]);const [project,setProject]=useState("");const [section,setSection]=useState<Section>("Overview");const [error,setError]=useState("");const [selectedRun,setSelectedRun]=useState<string|null>(null);
+  useEffect(()=>{restoreSession().then(setUser).catch(()=>{}).finally(()=>setLoading(false));},[]);
+  useEffect(()=>{if(user)api<{items:Item[]}>("/projects").then(x=>{setProjects(x.items);if(!project && x.items.length)setProject(x.items[0].id);}).catch(e=>setError(e.message));},[user]);
+  async function addProject(event:FormEvent<HTMLFormElement>){event.preventDefault();const form=new FormData(event.currentTarget);try{const created=await api<Item>("/projects",{method:"POST",body:JSON.stringify({name:form.get("name")})});setProjects([...projects,created]);setProject(created.id);setError("");}catch(e){setError((e as Error).message);}}
+  async function logout(){await api("/auth/logout",{method:"POST"});setUser(null);setCsrf("");}
+  if(loading)return <div className="loading">Loading EvalLab…</div>;
+  if(!user)return <Auth onLogin={setUser}/>;
+  const current=projects.find(x=>x.id===project);
+  return <div className="app"><aside><div className="brand">E<span>／</span> EvalLab</div><div className="side-label">WORKSPACE</div><select className="project-select" value={project} onChange={e=>{setProject(e.target.value);setSection("Overview");}}><option value="">Select project</option>{projects.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select><nav>{sections.map(({name,icon:Icon})=><button key={name} className={section===name?"active":""} onClick={()=>setSection(name)}><Icon size={16}/>{name}</button>)}</nav><div className="side-bottom"><span>{user.display_name}</span><button title="Sign out" onClick={logout}><LogOut size={16}/></button></div></aside><main><header><div><span>Workspace</span><span className="crumb">/</span><strong>{current?.name || "Projects"}</strong><span className="crumb">/</span>{section}</div><span className="header-note"><Workflow size={15}/> Reproducible evaluations</span></header><div className="content">{!project?<><div className="page-heading"><h1>Create a project</h1><p>Projects keep datasets, prompts, models and results together.</p></div><form className="form-row" onSubmit={addProject}><label>Project name<input name="name" required placeholder="Document extraction"/></label><button className="primary">Create project</button></form><Message text={error}/></>:section==="Overview"?<Overview project={project} onSelectRun={id=>{setSelectedRun(id);setSection("Results");}}/>:section==="Models"?<ModelPage project={project}/>:section==="Datasets"?<DatasetPage project={project}/>:section==="Prompts"?<PromptPage project={project}/>:section==="Experiments"?<ExperimentPage project={project} onRun={id=>{setSelectedRun(id);setSection("Results");}}/>:<ResultsPage project={project} selectedRun={selectedRun}/>}</div></main></div>;
+}
+
+function Overview({project,onSelectRun}:{project:string;onSelectRun:(id:string)=>void}){
+  const [data,setData]=useState<Item|null>(null);const [error,setError]=useState("");
+  useEffect(()=>{api<Item>(`/projects/${project}/dashboard`).then(setData).catch(e=>setError(e.message));},[project]);
+  return <><div className="page-heading"><h1>Overview</h1><p>Evaluation activity for this project, calculated from stored runs.</p></div><Message text={error}/>{data && <><div className="stats"><Card label="Runs" value={data.total_runs}/><Card label="Evaluated cases" value={data.evaluated_cases}/><Card label="Failed cases" value={data.failed_cases}/></div><h2>Recent runs</h2><div className="table-wrap"><table><thead><tr><th>Run</th><th>Status</th><th>Cases</th><th>Created</th></tr></thead><tbody>{data.recent_runs.map((x:Item)=><tr key={x.id} className="clickable" onClick={()=>onSelectRun(x.id)}><td><code>{x.id.slice(0,8)}</code></td><td>{x.status}</td><td>{x.completed_units}/{x.total_units}</td><td>{new Date(x.created_at).toLocaleString()}</td></tr>)}</tbody></table>{!data.recent_runs.length && <Empty>No evaluations yet. Add a model, dataset and prompt, then create an experiment.</Empty>}</div></>}</>;
+}
