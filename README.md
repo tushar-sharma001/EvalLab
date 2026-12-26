@@ -32,6 +32,10 @@ npm run dev
 
 Open `http://localhost:5173`. API docs are at `http://localhost:8000/docs`. SQLite is the default. The worker is required to execute queued runs. Start with one worker when using SQLite.
 
+## Container deployment
+
+Copy `.env.example` to `.env`, set a unique `POSTGRES_PASSWORD`, then run `docker compose up --build`. Open `http://localhost:8080`. The Compose stack includes PostgreSQL, a migration job, API, worker and web frontend. To use host Ollama from containers, configure its binding explicitly and add a model with endpoint `http://host.docker.internal:11434`. This is an external configuration step; Compose never downloads a model. Set `EVALLAB_COOKIE_SECURE=true` and serve HTTPS behind a trusted reverse proxy for non-local deployment. The container path has not yet been smoke tested against a real Ollama installation.
+
 ## Dataset format
 
 CSV, JSON and JSONL imports require `user_input`; optional fields are `case_key`, `expected_output`, `reference_answer`, and JSON `metadata`. Each import creates a complete immutable version. Example CSV:
@@ -55,11 +59,11 @@ npm install
 npm run build
 ```
 
-CI runs these checks on GitHub. See [architecture](docs/architecture.md), [database design](docs/database.md), [API contract](docs/api.md), and [roadmap](docs/roadmap.md).
+CI runs these checks on GitHub. See [current implementation](docs/current-implementation.md), [architecture](docs/architecture.md), [database design](docs/database.md), [API contract](docs/api.md), and [roadmap](docs/roadmap.md).
 
 ## Current limitations
 
-This is an initial working slice, not the full product specification. It currently supports one Ollama model per experiment, one trial per case and five deterministic metrics. Human reviews, RAG metrics, LLM judges, other providers, API keys, CLI/SDK, and container deployment are pending. The design documents describe the target architecture; the running API is authoritative for implemented endpoints. Provider errors are stored per case. A local model and sufficient hardware are required to execute a model-based run.
+This is an initial working slice, not the full product specification. It currently supports one Ollama model per experiment, one trial per case and five deterministic metrics. Human reviews, RAG metrics, LLM judges, other providers, API keys, CLI/SDK, and container smoke testing are pending. The design documents describe the target architecture; the running API is authoritative for implemented endpoints. Provider errors are stored per case. A local model and sufficient hardware are required to execute a model-based run.
 
 ## License
 

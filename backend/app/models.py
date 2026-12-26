@@ -197,3 +197,11 @@ class RegressionReport(Base):
     outcome: Mapped[str] = mapped_column(String(20))
     report_json: Mapped[dict] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class AuthAttempt(Base):
+    __tablename__ = "auth_attempts"
+    key_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    failures: Mapped[int] = mapped_column(Integer, default=0)
+    window_started_at: Mapped[datetime] = mapped_column(default=utcnow)
+    blocked_until: Mapped[datetime | None]

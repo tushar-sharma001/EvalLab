@@ -6,10 +6,13 @@ import io
 import json
 import re
 import secrets
+from uuid import uuid4
 
 from argon2.exceptions import VerifyMismatchError
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
 from jsonschema import Draft202012Validator, SchemaError
@@ -17,7 +20,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.auth import create_login, current_session, current_user, digest, hasher, require_project, set_login_cookie
+from app.auth import create_login, current_session, current_user, digest, hasher, require_project, set_login_cookie, check_auth_rate, record_auth_failure, clear_auth_failures
 from app.core import FRONTEND_ORIGIN, MAX_CASES, MAX_IMPORT_BYTES, db_session, utcnow
 from app.evaluation import METRICS, parse_cases, validate_template
 from app.models import (
@@ -32,6 +35,37 @@ app = FastAPI(title="EvalLab API", version="0.1.0")
 app.add_middleware(CORSMiddleware, allow_origins=[FRONTEND_ORIGIN], allow_credentials=True,
                    allow_methods=["GET", "POST", "PATCH", "DELETE"], allow_headers=["Content-Type", "X-CSRF-Token", "Idempotency-Key"])
 
+
+
+@app.middleware("http")
+async def request_identifier(request: Request, call_next):
+    request_id = str(uuid4())
+    request.state.request_id = request_id
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = request_id
+    return response
+
+
+@app.exception_handler(HTTPException)
+async def http_error(request: Request, exc: HTTPException):
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"error": {"code": "http_error", "message": str(exc.detail),
+                           "request_id": request.state.request_id}},
+        headers={"X-Request-ID": request.state.request_id},
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    details = [{"field": ".".join(str(part) for part in item["loc"]),
+                "message": item["msg"]} for item in exc.errors()]
+    return JSONResponse(
+        status_code=422,
+        content={"error": {"code": "validation_error", "message": "Invalid request",
+                           "details": details, "request_id": request.state.request_id}},
+        headers={"X-Request-ID": request.state.request_id},
+    )
 
 class Credentials(BaseModel):
     email: str = Field(min_length=3, max_length=320)
@@ -117,8 +151,10 @@ def live():
 
 
 @app.post("/api/v1/auth/register", status_code=201)
-def register(data: Credentials, response: Response, db: Session = Depends(db_session)):
+def register(data: Credentials, response: Response, request: Request, db: Session = Depends(db_session)):
     email = data.email.strip().casefold()
+    rate_key = check_auth_rate(db, "register", "", request.client.host if request.client else "")
+    record_auth_failure(db, rate_key)
     if "@" not in email:
         raise HTTPException(422, "Enter a valid email")
     user = User(email=email, password_hash=hasher.hash(data.password), display_name=data.display_name or email.split("@")[0])
@@ -130,14 +166,19 @@ def register(data: Credentials, response: Response, db: Session = Depends(db_ses
 
 
 @app.post("/api/v1/auth/login")
-def login(data: Credentials, response: Response, db: Session = Depends(db_session)):
-    user = db.scalar(select(User).where(User.email == data.email.strip().casefold()))
+def login(data: Credentials, response: Response, request: Request, db: Session = Depends(db_session)):
+    email = data.email.strip().casefold()
+    rate_key = check_auth_rate(db, "login", email, request.client.host if request.client else "")
+    user = db.scalar(select(User).where(User.email == email))
     if user is None:
+        record_auth_failure(db, rate_key)
         raise HTTPException(401, "Invalid credentials")
     try:
         hasher.verify(user.password_hash, data.password)
     except VerifyMismatchError as exc:
+        record_auth_failure(db, rate_key)
         raise HTTPException(401, "Invalid credentials") from exc
+    clear_auth_failures(db, rate_key)
     token, csrf = create_login(db, user)
     set_login_cookie(response, token)
     return {"user": {"id": user.id, "email": user.email, "display_name": user.display_name}, "csrf_token": csrf}

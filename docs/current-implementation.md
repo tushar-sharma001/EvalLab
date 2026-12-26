@@ -1,0 +1,23 @@
+# Current implementation status
+
+This document distinguishes implemented behavior from the Phase 0 target design.
+
+## Implemented
+
+- Browser registration, login/logout, Argon2 password hashes, hashed session and CSRF tokens, persistent login attempt limits, project ownership checks and request IDs.
+- Local Ollama model configurations and real connection tests. Only configured local hosts are accepted; no external provider credential flow exists yet.
+- CSV/JSON/JSONL case imports with size limits, duplicate detection and immutable versions.
+- Prompt templates with validated variables, immutable versions and a side-by-side UI.
+- Experiment creation, idempotent run start, separate database-backed worker, progress polling, cancellation, retry runs for failed cases, and persisted outputs.
+- Exact, normalized exact, JSON validity, JSON Schema and token F1 metrics. Missing required reference fields produce unavailable scores.
+- Run comparison with version compatibility warnings, paired case changes, P95 latency, configurable regression checks and persisted reports.
+- JSON, JSONL, CSV and printable HTML run exports; JSON/JSONL/CSV dataset version exports.
+- React interface for core workflow and a small synthetic invoice fixture.
+
+## Pending from the target specification
+
+Project membership editing, profile and session management, multiple models and repeated trials per experiment, richer deterministic metrics, embeddings and advanced similarity, RAG trace metrics, model judges, human reviews, statistical intervals, full analytics, API keys, SDK/CLI, and real benchmark reports. Container and real Ollama smoke tests are not yet verified. Full frontend accessibility and security review remain pending.
+
+## Methodology cautions
+
+Exact string matching can mark semantically identical JSON documents as different. Token F1 measures lexical overlap, not factual correctness. JSON Schema scores apply only when a schema is explicitly configured. P95 is the nearest-rank percentile of observed successful request latencies; the UI shows sample counts. Comparison uses paired case keys only when dataset versions are identical. A rule with missing evidence is inconclusive, not a pass.

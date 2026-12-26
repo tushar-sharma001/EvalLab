@@ -98,3 +98,16 @@ def test_project_isolation_and_evaluation(monkeypatch):
     assert worker.process_one()
     retry_run = client.get(f"/api/v1/projects/{pid}/runs/{retry.json()['id']}").json()
     assert retry_run["completed_units"] == 1
+
+
+def test_login_is_rate_limited():
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
+    client = TestClient(app)
+    for _ in range(5):
+        response = client.post("/api/v1/auth/login", json={"email": "missing@example.com", "password": "wrong-password-123"})
+        assert response.status_code == 401
+    blocked = client.post("/api/v1/auth/login", json={"email": "missing@example.com", "password": "wrong-password-123"})
+    assert blocked.status_code == 429
+    assert "X-Request-ID" in blocked.headers
+    assert blocked.json()["error"]["code"] == "http_error"

@@ -3,10 +3,10 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta, timezone
 
 from argon2 import PasswordHasher
-from fastapi import Cookie, Depends, Header, HTTPException, Request
+from fastapi import Cookie, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -73,3 +73,39 @@ def require_project(db: Session, project_id: str, user: User, write: bool = Fals
     if write and membership.role not in ("owner", "editor"):
         raise HTTPException(403, "Project is read only")
     return membership
+
+
+def check_auth_rate(db: Session, action: str, email: str, address: str) -> str:
+    from app.models import AuthAttempt
+    key = digest(f"{action}:{email}:{address}")
+    attempt = db.get(AuthAttempt, key)
+    if attempt and attempt.blocked_until:
+        until = attempt.blocked_until.replace(tzinfo=timezone.utc) if attempt.blocked_until.tzinfo is None else attempt.blocked_until
+        if until > utcnow():
+            raise HTTPException(429, "Too many attempts; try again later")
+    return key
+
+
+def record_auth_failure(db: Session, key: str) -> None:
+    from app.models import AuthAttempt
+    attempt = db.get(AuthAttempt, key)
+    now = utcnow()
+    if attempt is None:
+        attempt = AuthAttempt(key_hash=key, failures=0, window_started_at=now)
+        db.add(attempt)
+    started = attempt.window_started_at.replace(tzinfo=timezone.utc) if attempt.window_started_at.tzinfo is None else attempt.window_started_at
+    if started < now - timedelta(minutes=15):
+        attempt.window_started_at = now
+        attempt.failures = 0
+    attempt.failures += 1
+    if attempt.failures >= 5:
+        attempt.blocked_until = now + timedelta(minutes=15)
+    db.commit()
+
+
+def clear_auth_failures(db: Session, key: str) -> None:
+    from app.models import AuthAttempt
+    item = db.get(AuthAttempt, key)
+    if item:
+        db.delete(item)
+        db.commit()
