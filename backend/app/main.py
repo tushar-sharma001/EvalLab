@@ -145,6 +145,14 @@ def commit_or_conflict(db: Session):
         raise HTTPException(409, "Name or key already exists") from exc
 
 
+def flush_or_conflict(db: Session):
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, "Name or key already exists") from exc
+
+
 @app.get("/api/v1/health/live")
 def live():
     return {"status": "ok"}
@@ -218,7 +226,7 @@ def create_project(data: Named, user: User = Depends(current_user), db: Session 
         raise HTTPException(422, "Project name needs letters or numbers")
     project = Project(name=data.name, slug=slug, owner_user_id=user.id)
     db.add(project)
-    db.flush()
+    flush_or_conflict(db)
     db.add(ProjectMember(project_id=project.id, user_id=user.id, role="owner"))
     commit_or_conflict(db)
     return project_data(project)
@@ -294,7 +302,7 @@ async def import_dataset(project_id: str, dataset_id: str, file: UploadFile = Fi
     latest = db.scalar(select(func.max(DatasetVersion.version_number)).where(DatasetVersion.dataset_id == dataset.id)) or 0
     version = DatasetVersion(dataset_id=dataset.id, version_number=latest + 1, content_sha256=content_hash, case_count=len(cases))
     db.add(version)
-    db.flush()
+    flush_or_conflict(db)
     db.add_all(TestCase(dataset_version_id=version.id, **case) for case in cases)
     dataset.current_version_id = version.id
     db.commit()
@@ -341,10 +349,10 @@ def add_prompt(project_id: str, data: PromptInput, user: User = Depends(current_
         raise HTTPException(422, str(exc)) from exc
     prompt = Prompt(project_id=project_id, name=data.name)
     db.add(prompt)
-    db.flush()
+    flush_or_conflict(db)
     version = PromptVersion(prompt_id=prompt.id, version_number=1, **data.model_dump(exclude={"name"}))
     db.add(version)
-    db.flush()
+    flush_or_conflict(db)
     prompt.current_version_id = version.id
     db.commit()
     return {"id": prompt.id, "name": prompt.name, "current_version_id": version.id}
@@ -362,7 +370,7 @@ def add_prompt_version(project_id: str, prompt_id: str, data: PromptVersionInput
     latest = db.scalar(select(func.max(PromptVersion.version_number)).where(PromptVersion.prompt_id == prompt.id)) or 0
     version = PromptVersion(prompt_id=prompt.id, version_number=latest + 1, **data.model_dump())
     db.add(version)
-    db.flush()
+    flush_or_conflict(db)
     prompt.current_version_id = version.id
     db.commit()
     return {"id": version.id, "version_number": version.version_number}
@@ -439,7 +447,7 @@ def start_run(project_id: str, experiment_id: str, idempotency_key: str = Header
     run = EvaluationRun(project_id=project_id, experiment_id=experiment.id, config_snapshot=snapshot,
                         idempotency_key=idempotency_key, total_units=version.case_count)
     db.add(run)
-    db.flush()
+    flush_or_conflict(db)
     db.add(JobEvent(run_id=run.id, kind="queued", message="Run queued"))
     commit_or_conflict(db)
     return run_data(run)
@@ -611,7 +619,7 @@ def retry_result(project_id: str, result_id: str, idempotency_key: str = Header(
     retry = EvaluationRun(project_id=project_id, experiment_id=original.experiment_id,
                           config_snapshot=snapshot, idempotency_key=idempotency_key, total_units=1)
     db.add(retry)
-    db.flush()
+    flush_or_conflict(db)
     db.add(JobEvent(run_id=retry.id, kind="queued", message="Failed case retry queued"))
     commit_or_conflict(db)
     return run_data(retry)

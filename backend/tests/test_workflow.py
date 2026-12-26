@@ -65,6 +65,16 @@ def test_project_isolation_and_evaluation(monkeypatch):
     assert len(report["results"]) == 2
     assert "password" not in str(report).lower()
 
+    old_snapshot = client.get(f"/api/v1/projects/{pid}/runs/{run_id}").json()["config_snapshot"]
+    newer_prompt = client.post(f"/api/v1/projects/{pid}/prompts/{prompt['id']}/versions", headers=headers_a,
+                               json={"user_template": "Changed: {{user_input}}"})
+    assert newer_prompt.status_code == 201
+    newer_dataset = client.post(f"/api/v1/projects/{pid}/datasets/{dataset['id']}/imports",
+                                headers=headers_a, files={"file": ("new.csv", io.BytesIO(b"case_key,user_input,expected_output\n3,new,answer\n"), "text/csv")})
+    assert newer_dataset.status_code == 201
+    assert client.get(f"/api/v1/projects/{pid}/runs/{run_id}").json()["config_snapshot"] == old_snapshot
+    assert len(client.get(f"/api/v1/projects/{pid}/runs/{run_id}/results").json()["items"]) == 2
+
     changed = client.post(run_url, headers={**headers_a, "Idempotency-Key": str(uuid.uuid4())})
     assert changed.status_code == 202
     changed_id = changed.json()["id"]
