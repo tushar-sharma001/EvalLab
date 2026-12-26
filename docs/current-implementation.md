@@ -15,11 +15,12 @@ This document distinguishes implemented behavior from the Phase 0 target design.
 - Human review annotations stored separately from automatic metric scores.
 - JSON, JSONL, CSV and printable HTML run exports; JSON/JSONL/CSV dataset version exports.
 - Dashboard aggregates and charts calculated from stored results, including model, dataset, metric version, latency and category denominators.
+- Read and write scoped API keys with expiry and revocation, plus a Python SDK and CLI for running experiments and regression checks.
 - React interface for core workflow and small synthetic invoice and retrieval fixtures.
 
 ## Pending from the target specification
 
-Profile and session management, multiple models and repeated trials per experiment, richer deterministic metrics, embeddings and advanced similarity, RAG faithfulness and answer relevance judges, model judges, statistical intervals, full analytics, API keys, SDK/CLI, and real benchmark reports. The GitHub CI Compose stack starts PostgreSQL, migrations, API, worker and web and passes a live health request. A real Ollama smoke run is not yet verified. Full frontend accessibility and security review remain pending.
+Profile and session management, multiple models and repeated trials per experiment, richer deterministic metrics, embeddings and advanced similarity, RAG faithfulness and answer relevance judges, model judges, statistical intervals, full analytics and real benchmark reports. The GitHub CI Compose stack starts PostgreSQL, migrations, API, worker and web and passes a live health request. A real Ollama smoke run is not yet verified. Full frontend accessibility and security review remain pending.
 
 ## Methodology cautions
 

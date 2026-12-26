@@ -61,9 +61,24 @@ npm run build
 
 CI runs these checks on GitHub. See [current implementation](docs/current-implementation.md), [architecture](docs/architecture.md), [database design](docs/database.md), [API contract](docs/api.md), [metric methodology](docs/metrics.md), and [roadmap](docs/roadmap.md).
 
+## API keys and CLI
+
+Create a read or write API key in Settings. The raw value is shown once. Keys inherit the account's project memberships and expire after 90 days by default. To use the Python CLI:
+
+```bash
+python -m pip install -e sdk
+export EVALLAB_API_KEY=evl_...  # In PowerShell: $env:EVALLAB_API_KEY = 'evl_...'
+evallab projects
+evallab --project PROJECT_ID datasets list
+evallab --project PROJECT_ID experiments run --config experiment.yaml
+evallab --project PROJECT_ID experiments status RUN_ID
+```
+
+The experiment YAML needs `name`, `dataset_version_id`, `prompt_version_id`, `model_id`, and `metrics`. A regression rules YAML needs a `rules` list. `regressions check` exits with code 1 when the outcome is not pass.
+
 ## Current limitations
 
-This is an initial working slice, not the full product specification. It currently supports one Ollama model per experiment, one trial per case and nineteen deterministic, lexical and retrieval metrics. RAG faithfulness judges, LLM judges, other providers, API keys, CLI/SDK, and a real Ollama smoke run are pending. The design documents describe the target architecture; the running API is authoritative for implemented endpoints. Provider errors are stored per case. A local model and sufficient hardware are required to execute a model-based run.
+This is an initial working slice, not the full product specification. It currently supports one Ollama model per experiment, one trial per case and nineteen deterministic, lexical and retrieval metrics. RAG faithfulness judges, LLM judges, other providers, and a real Ollama smoke run are pending. The design documents describe the target architecture; the running API is authoritative for implemented endpoints. Provider errors are stored per case. A local model and sufficient hardware are required to execute a model-based run.
 
 ## License
 
