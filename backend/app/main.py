@@ -22,6 +22,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.analytics import project_dashboard
 from app.auth import create_login, current_session, current_user, digest, hasher, require_project, set_login_cookie, check_auth_rate, record_auth_failure, clear_auth_failures
 from app.core import FRONTEND_ORIGIN, MAX_CASES, MAX_IMPORT_BYTES, db_session, utcnow
 from app.evaluation import METRICS, parse_cases, render, safe_csv_cell, validate_schema, validate_template
@@ -564,10 +565,7 @@ def export_run(project_id: str, run_id: str, format: str = "json",
 @app.get("/api/v1/projects/{project_id}/dashboard")
 def dashboard(project_id: str, user: User = Depends(current_user), db: Session = Depends(db_session)):
     scoped(db, project_id, user)
-    runs = db.scalars(select(EvaluationRun).where(EvaluationRun.project_id == project_id)).all()
-    return {"total_runs": len(runs), "evaluated_cases": sum(x.completed_units for x in runs),
-            "failed_cases": sum(x.failed_units for x in runs),
-            "recent_runs": [run_data(x) for x in sorted(runs, key=lambda r: r.created_at, reverse=True)[:10]]}
+    return project_dashboard(db, project_id)
 
 
 class ComparisonInput(BaseModel):

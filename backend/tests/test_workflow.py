@@ -57,6 +57,11 @@ def test_project_isolation_and_evaluation(monkeypatch):
     run = client.get(f"/api/v1/projects/{pid}/runs/{run_id}").json()
     assert run["status"] == "completed"
     assert run["completed_units"] == 2
+    dashboard = client.get(f"/api/v1/projects/{pid}/dashboard").json()
+    assert dashboard["total_runs"] == 1
+    assert dashboard["evaluated_cases"] == 2
+    assert dashboard["latency_percentiles_ms"]["p95"] == 12.0
+    assert dashboard["model_comparison"][0]["count"] == 2
     results = client.get(f"/api/v1/projects/{pid}/runs/{run_id}/results").json()["items"]
     assert len(results) == 2
     assert all(r["metrics"][0]["score"] == 1.0 for r in results)

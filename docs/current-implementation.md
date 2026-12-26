@@ -14,7 +14,8 @@ This document distinguishes implemented behavior from the Phase 0 target design.
 - Run comparison with version compatibility warnings, paired case changes, P95 latency, configurable regression checks and persisted reports.
 - Human review annotations stored separately from automatic metric scores.
 - JSON, JSONL, CSV and printable HTML run exports; JSON/JSONL/CSV dataset version exports.
-- React interface for core workflow and a small synthetic invoice fixture.
+- Dashboard aggregates and charts calculated from stored results, including model, dataset, metric version, latency and category denominators.
+- React interface for core workflow and small synthetic invoice and retrieval fixtures.
 
 ## Pending from the target specification
 

@@ -4,6 +4,7 @@ import { api, restoreSession, setCsrf, type Item } from "./api";
 import { DatasetVersionPanel, PromptVersionPanel } from "./VersionPanels";
 import ReviewPanel from "./ReviewPanel";
 import MembersPage from "./MembersPage";
+import DashboardPanels from "./DashboardPanels";
 
 type Section = "Overview" | "Models" | "Datasets" | "Prompts" | "Experiments" | "Results" | "Regressions" | "Settings";
 const sections: { name: Section; icon: typeof Activity }[] = [
@@ -126,5 +127,5 @@ export default function App(){
 function Overview({project,onSelectRun}:{project:string;onSelectRun:(id:string)=>void}){
   const [data,setData]=useState<Item|null>(null);const [error,setError]=useState("");
   useEffect(()=>{api<Item>(`/projects/${project}/dashboard`).then(setData).catch(e=>setError(e.message));},[project]);
-  return <><div className="page-heading"><h1>Overview</h1><p>Evaluation activity for this project, calculated from stored runs.</p></div><Message text={error}/>{data && <><div className="stats"><Card label="Runs" value={data.total_runs}/><Card label="Evaluated cases" value={data.evaluated_cases}/><Card label="Failed cases" value={data.failed_cases}/></div><h2>Recent runs</h2><div className="table-wrap"><table><thead><tr><th>Run</th><th>Status</th><th>Cases</th><th>Created</th></tr></thead><tbody>{data.recent_runs.map((x:Item)=><tr key={x.id} className="clickable" onClick={()=>onSelectRun(x.id)}><td><code>{x.id.slice(0,8)}</code></td><td>{x.status}</td><td>{x.completed_units}/{x.total_units}</td><td>{new Date(x.created_at).toLocaleString()}</td></tr>)}</tbody></table>{!data.recent_runs.length && <Empty>No evaluations yet. Add a model, dataset and prompt, then create an experiment.</Empty>}</div></>}</>;
+  return <><div className="page-heading"><h1>Overview</h1><p>Evaluation activity for this project, calculated from stored runs.</p></div><Message text={error}/>{data && <><div className="stats"><Card label="Runs" value={data.total_runs}/><Card label="Evaluated cases" value={data.evaluated_cases}/><Card label="Failed cases" value={data.failed_cases}/></div><DashboardPanels data={data}/><h2>Recent runs</h2><div className="table-wrap"><table><thead><tr><th>Run</th><th>Status</th><th>Cases</th><th>Created</th></tr></thead><tbody>{data.recent_runs.map((x:Item)=><tr key={x.id} className="clickable" onClick={()=>onSelectRun(x.id)}><td><code>{x.id.slice(0,8)}</code></td><td>{x.status}</td><td>{x.completed_units}/{x.total_units}</td><td>{new Date(x.created_at).toLocaleString()}</td></tr>)}</tbody></table>{!data.recent_runs.length && <Empty>No evaluations yet. Add a model, dataset and prompt, then create an experiment.</Empty>}</div></>}</>;
 }
