@@ -91,6 +91,8 @@ class TestCase(Base):
     user_input: Mapped[str] = mapped_column(Text)
     expected_output: Mapped[str | None] = mapped_column(Text)
     reference_answer: Mapped[str | None] = mapped_column(Text)
+    retrieved_context: Mapped[list | None] = mapped_column(JSON)
+    relevant_document_ids: Mapped[list | None] = mapped_column(JSON)
     metadata_json: Mapped[dict] = mapped_column(JSON, default=dict)
     __table_args__ = (UniqueConstraint("dataset_version_id", "case_key"),)
 

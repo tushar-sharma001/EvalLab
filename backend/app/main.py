@@ -330,7 +330,8 @@ def list_cases(project_id: str, version_id: str, limit: int = 25, offset: int = 
         raise HTTPException(422, "Invalid pagination")
     cases = db.scalars(select(TestCase).where(TestCase.dataset_version_id == version_id).order_by(TestCase.case_key).limit(limit).offset(offset)).all()
     return {"items": [{"id": x.id, "case_key": x.case_key, "user_input": x.user_input,
-                       "expected_output": x.expected_output, "reference_answer": x.reference_answer} for x in cases],
+                       "expected_output": x.expected_output, "reference_answer": x.reference_answer,
+                       "retrieved_context": x.retrieved_context, "relevant_document_ids": x.relevant_document_ids} for x in cases],
             "total": version.case_count}
 
 
@@ -505,6 +506,7 @@ def result_data(db: Session, item: EvaluationResult):
     prompt = db.get(PromptVersion, run.config_snapshot["prompt_version_id"])
     return {"id": item.id, "case_key": case.case_key, "user_input": case.user_input,
             "expected_output": case.expected_output, "reference_answer": case.reference_answer,
+            "retrieved_context": case.retrieved_context, "relevant_document_ids": case.relevant_document_ids,
             "system_prompt": render(prompt.system_template, case),
             "model_config": {key: run.config_snapshot.get(key) for key in ("model_identifier", "endpoint", "temperature", "max_tokens", "timeout_seconds")},
             "actual_output": item.actual_output,
@@ -647,17 +649,18 @@ def export_dataset_version(project_id: str, version_id: str, format: str = "json
         raise HTTPException(404, "Dataset version not found")
     cases = db.scalars(select(TestCase).where(TestCase.dataset_version_id == version_id).order_by(TestCase.case_key)).all()
     rows = [{"case_key": x.case_key, "user_input": x.user_input, "expected_output": x.expected_output,
-             "reference_answer": x.reference_answer, "metadata": x.metadata_json} for x in cases]
+             "reference_answer": x.reference_answer, "retrieved_context": x.retrieved_context,
+             "relevant_document_ids": x.relevant_document_ids, "metadata": x.metadata_json} for x in cases]
     if format == "json":
         return {"version_id": version_id, "content_sha256": version.content_sha256, "cases": rows}
     if format == "jsonl":
         return Response("".join(json.dumps(row) + "\n" for row in rows), media_type="application/x-ndjson")
     if format == "csv":
         output = io.StringIO()
-        writer = csv.DictWriter(output, fieldnames=["case_key", "user_input", "expected_output", "reference_answer"])
+        writer = csv.DictWriter(output, fieldnames=["case_key", "user_input", "expected_output", "reference_answer", "retrieved_context", "relevant_document_ids"])
         writer.writeheader()
         for row in rows:
-            writer.writerow({key: safe_csv_cell(row[key]) for key in writer.fieldnames})
+            writer.writerow({key: safe_csv_cell(json.dumps(row[key]) if key in ("retrieved_context", "relevant_document_ids") else row[key]) for key in writer.fieldnames})
         return Response(output.getvalue(), media_type="text/csv")
     raise HTTPException(422, "Format must be json, jsonl or csv")
 

@@ -19,6 +19,10 @@ Every metric result records its ID, version, status, score, explanation and eval
 | `token_recall` | Multiset token overlap / reference tokens | Coverage relative to reference | Whitespace tokens are lexical only. |
 | `token_f1` | Harmonic mean of token precision and recall | Balanced lexical overlap | Paraphrases may score low. |
 | `rouge_l` | Longest common token subsequence F1 | Sequence overlap | Limited to 256 tokens per text; does not verify facts. |
+| `precision_at_k` | Relevant retrieved document count / K | Labelled retrieval traces | Requires relevance labels; short result lists are penalized. |
+| `recall_at_k` | Distinct relevant IDs retrieved / all relevant IDs | Labelled retrieval traces | Requires complete relevance labels. |
+| `mrr` | Reciprocal rank of first relevant hit | Ranking quality | Ignores later relevant hits. |
+| `ndcg` | Binary relevance DCG / ideal DCG | Ranking quality | Treats relevance as binary. |
 
 Metrics requiring settings read them from `metric_configs` in the experiment. Example:
 
@@ -30,8 +34,12 @@ Metrics requiring settings read them from `metric_configs` in the experiment. Ex
   "length_constraint": {"min_chars": 1, "max_chars": 500},
   "keyword_presence": {"keywords": ["source"]},
   "forbidden_content": {"phrases": ["placeholder"]},
-  "regex_match": {"pattern": "INV-[0-9]+"}
+  "regex_match": {"pattern": "INV-[0-9]+"},
+  "precision_at_k": {"k": 5},
+  "recall_at_k": {"k": 5},
+  "mrr": {"k": 5},
+  "ndcg": {"k": 5}
 }
 ```
 
-Provider latency is measured around the HTTP request. Provider token counts are labelled `provider`; no estimated counts or costs are fabricated. P95 comparison latency uses a nearest-rank percentile over successful responses and must be interpreted with the reported sample count. Lexical or semantic similarity is not a factual correctness assessment.
+Provider latency is measured around the HTTP request. Provider token counts are labelled `provider`; no estimated counts or costs are fabricated. P95 comparison latency uses a nearest-rank percentile over successful responses and must be interpreted with the reported sample count. Retrieval metrics require uploaded passage IDs and relevance labels. Missing labels yield unavailable scores. They measure retrieval ranking, not whether the generated answer is faithful. Lexical or semantic similarity is not a factual correctness assessment.

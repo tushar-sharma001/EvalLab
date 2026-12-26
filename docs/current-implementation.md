@@ -6,10 +6,11 @@ This document distinguishes implemented behavior from the Phase 0 target design.
 
 - Browser registration, login/logout, Argon2 password hashes, hashed session and CSRF tokens, persistent login attempt limits, project membership roles and request IDs.
 - Local Ollama model configurations and real connection tests. Only configured local hosts are accepted; no external provider credential flow exists yet.
-- CSV/JSON/JSONL case imports with size limits, duplicate detection and immutable versions.
+- CSV/JSON/JSONL case imports with size limits, duplicate detection and immutable versions. Supplied retrieval traces and document relevance labels are accepted.
 - Prompt templates with validated variables, immutable versions and a side-by-side UI.
 - Experiment creation, idempotent run start, separate database-backed worker, progress polling, cancellation, retry runs for failed cases, and persisted outputs.
 - Exact, normalized and case-insensitive matching; JSON validity, JSON Schema, required-field completeness, numeric tolerance, length, keyword and forbidden-content checks; token precision, recall, F1 and ROUGE-L; timeout-bounded regex matching. Missing required reference fields produce unavailable scores.
+- Precision@K, Recall@K, reciprocal rank and nDCG over labelled retrieval traces. Missing labels produce unavailable scores.
 - Run comparison with version compatibility warnings, paired case changes, P95 latency, configurable regression checks and persisted reports.
 - Human review annotations stored separately from automatic metric scores.
 - JSON, JSONL, CSV and printable HTML run exports; JSON/JSONL/CSV dataset version exports.
@@ -17,7 +18,7 @@ This document distinguishes implemented behavior from the Phase 0 target design.
 
 ## Pending from the target specification
 
-Profile and session management, multiple models and repeated trials per experiment, richer deterministic metrics, embeddings and advanced similarity, RAG trace metrics, model judges, statistical intervals, full analytics, API keys, SDK/CLI, and real benchmark reports. The GitHub CI Compose stack starts PostgreSQL, migrations, API, worker and web and passes a live health request. A real Ollama smoke run is not yet verified. Full frontend accessibility and security review remain pending.
+Profile and session management, multiple models and repeated trials per experiment, richer deterministic metrics, embeddings and advanced similarity, RAG faithfulness and answer relevance judges, model judges, statistical intervals, full analytics, API keys, SDK/CLI, and real benchmark reports. The GitHub CI Compose stack starts PostgreSQL, migrations, API, worker and web and passes a live health request. A real Ollama smoke run is not yet verified. Full frontend accessibility and security review remain pending.
 
 ## Methodology cautions
 

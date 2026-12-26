@@ -33,9 +33,13 @@ METRICS = {
     "token_recall": definition("Token overlap recall", ["reference_answer"], "Whitespace token multiset overlap divided by reference tokens."),
     "token_f1": definition("Token overlap F1", ["reference_answer"], "Harmonic mean of token precision and recall; not factual correctness."),
     "rouge_l": definition("ROUGE-L F1", ["reference_answer"], "Longest common token subsequence F1; not factual correctness."),
+    "precision_at_k": definition("Precision at K", ["retrieved_context", "relevant_document_ids"], "Relevant retrieved document count divided by K."),
+    "recall_at_k": definition("Recall at K", ["retrieved_context", "relevant_document_ids"], "Relevant retrieved document count divided by relevant label count."),
+    "mrr": definition("Mean reciprocal rank per query", ["retrieved_context", "relevant_document_ids"], "Reciprocal of first relevant document rank within K."),
+    "ndcg": definition("Normalized discounted cumulative gain", ["retrieved_context", "relevant_document_ids"], "Binary relevance DCG divided by ideal DCG at K."),
 }
 VARIABLE = re.compile(r"{{\s*([a-z_][a-z0-9_]*)\s*}}")
-ALLOWED_VARIABLES = {"user_input", "expected_output", "reference_answer"}
+ALLOWED_VARIABLES = {"user_input", "expected_output", "reference_answer", "retrieved_context"}
 
 
 def parse_cases(raw: bytes, filename: str) -> tuple[list[dict], str]:
@@ -70,10 +74,62 @@ def parse_cases(raw: bytes, filename: str) -> tuple[list[dict], str]:
             "user_input": user_input,
             "expected_output": _optional_text(item.get("expected_output")),
             "reference_answer": _optional_text(item.get("reference_answer")),
-            "metadata_json": item.get("metadata") if isinstance(item.get("metadata"), dict) else {},
+            "retrieved_context": _retrieved_context(item.get("retrieved_context")),
+            "relevant_document_ids": _relevant_ids(item.get("relevant_document_ids")),
+            "metadata_json": _metadata(item.get("metadata")),
         })
     canonical = json.dumps(cases, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
     return cases, hashlib.sha256(canonical).hexdigest()
+
+
+def _json_field(value):
+    if isinstance(value, str):
+        return json.loads(value) if value.strip() else None
+    return value
+
+
+def _metadata(value):
+    parsed = _json_field(value)
+    if parsed is None:
+        return {}
+    if not isinstance(parsed, dict):
+        raise ValueError("metadata must be a JSON object")
+    return parsed
+
+
+def _retrieved_context(value):
+    value = _json_field(value)
+    if value is None:
+        return None
+    if not isinstance(value, list) or len(value) > 20:
+        raise ValueError("retrieved_context must be a list of at most 20 passages")
+    passages = []
+    seen_ids = set()
+    for passage in value:
+        if not isinstance(passage, dict):
+            raise ValueError("retrieved_context passages must be objects")
+        document_id = passage.get("document_id")
+        content = passage.get("text")
+        if not isinstance(document_id, str) or not document_id or len(document_id) > 120:
+            raise ValueError("Each retrieved passage needs a document_id")
+        if not isinstance(content, str) or len(content) > 10_000:
+            raise ValueError("Each retrieved passage needs text of at most 10,000 characters")
+        if document_id in seen_ids:
+            raise ValueError("retrieved_context contains duplicate document IDs")
+        seen_ids.add(document_id)
+        passages.append({"document_id": document_id, "text": content})
+    return passages
+
+
+def _relevant_ids(value):
+    value = _json_field(value)
+    if value is None:
+        return None
+    if not isinstance(value, list) or len(value) > 100 or any(not isinstance(item, str) or not item for item in value):
+        raise ValueError("relevant_document_ids must be a list of document IDs")
+    if len(set(value)) != len(value):
+        raise ValueError("relevant_document_ids contains duplicates")
+    return value
 
 
 def _optional_text(value):
@@ -95,7 +151,8 @@ def validate_template(template: str) -> None:
 
 
 def render(template: str, case) -> str:
-    values = {name: getattr(case, name) or "" for name in ALLOWED_VARIABLES}
+    values = {name: getattr(case, name) or "" for name in ALLOWED_VARIABLES if name != "retrieved_context"}
+    values["retrieved_context"] = "\n".join(f"[{item['document_id']}] {item['text']}" for item in (getattr(case, "retrieved_context", None) or []))
     return VARIABLE.sub(lambda match: values[match.group(1)], template)
 
 
@@ -211,6 +268,30 @@ def score_metric(metric_id: str, actual: str, case, config: dict | None = None) 
                 value = float(len(found) == len(phrases)) if metric_id == "keyword_presence" else float(not found)
                 if (metric_id == "keyword_presence" and value == 0) or (metric_id == "forbidden_content" and found):
                     explanation = "Matched: " + ", ".join(found[:10])
+        elif metric_id in ("precision_at_k", "recall_at_k", "mrr", "ndcg"):
+            retrieved = getattr(case, "retrieved_context", None)
+            relevant_ids = getattr(case, "relevant_document_ids", None)
+            if retrieved is None or not relevant_ids:
+                status, explanation = "unavailable", "retrieval trace or relevance labels are missing"
+            else:
+                k = config.get("k", max(1, len(retrieved)))
+                if not isinstance(k, int) or k < 1 or k > 20:
+                    status, explanation = "error", "k must be an integer from 1 to 20"
+                else:
+                    ids = [item["document_id"] for item in retrieved[:k]]
+                    relevant = set(relevant_ids)
+                    hits = [int(item in relevant) for item in ids]
+                    if metric_id == "precision_at_k":
+                        value = sum(hits) / k
+                    elif metric_id == "recall_at_k":
+                        value = len({item for item in ids if item in relevant}) / len(relevant)
+                    elif metric_id == "mrr":
+                        value = next((1 / index for index, hit in enumerate(hits, start=1) if hit), 0.0)
+                    else:
+                        import math
+                        dcg = sum(hit / math.log2(index + 1) for index, hit in enumerate(hits, start=1))
+                        ideal = sum(1 / math.log2(index + 1) for index in range(1, min(len(relevant), k) + 1))
+                        value = dcg / ideal if ideal else 0.0
         elif metric_id in ("token_precision", "token_recall", "token_f1"):
             if case.reference_answer is None:
                 status, explanation = "unavailable", "reference_answer is missing"

@@ -63,3 +63,27 @@ def test_additional_deterministic_metrics():
     assert score_metric("regex_match", "Invoice INV-1", case, {"pattern": r"INV-\d+"}).score == 1.0
     case.expected_output = "100"
     assert score_metric("numeric_tolerance", "100.1", case, {"absolute_tolerance": 0.2}).score == 1.0
+
+
+def test_retrieval_metrics_require_labels():
+    case = Case()
+    case.retrieved_context = [
+        {"document_id": "noise", "text": "No answer"},
+        {"document_id": "doc-a", "text": "Relevant A"},
+        {"document_id": "doc-b", "text": "Relevant B"},
+    ]
+    case.relevant_document_ids = ["doc-a", "doc-b"]
+    assert score_metric("precision_at_k", "", case, {"k": 3}).score == pytest.approx(2 / 3)
+    assert score_metric("recall_at_k", "", case, {"k": 3}).score == 1.0
+    assert score_metric("mrr", "", case, {"k": 3}).score == 0.5
+    assert score_metric("ndcg", "", case, {"k": 3}).score == pytest.approx(0.6934, abs=0.001)
+    case.relevant_document_ids = None
+    assert score_metric("precision_at_k", "", case).status == "unavailable"
+
+
+def test_retrieval_trace_import():
+    raw = b'{"case_key":"q1","user_input":"Question","retrieved_context":[{"document_id":"d1","text":"Answer"}],"relevant_document_ids":["d1"]}\n'
+    cases, _ = parse_cases(raw, "trace.jsonl")
+    assert cases[0]["retrieved_context"][0]["document_id"] == "d1"
+    case = type("Case", (), {**cases[0], "expected_output": None, "reference_answer": None})()
+    assert render("Context: {{retrieved_context}}", case) == "Context: [d1] Answer"
