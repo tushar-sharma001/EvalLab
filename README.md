@@ -11,7 +11,7 @@ cd backend
 python -m venv .venv
 # Activate the virtual environment for your shell.
 python -m pip install -r requirements.txt
-alembic upgrade head
+python -m alembic upgrade head
 uvicorn app.main:app --reload
 ```
 
@@ -48,8 +48,8 @@ No private data is sent outside your machine when using loopback Ollama. Confirm
 ```bash
 cd backend
 python -m pip install -r requirements-dev.txt
-alembic upgrade head
-pytest -q
+python -m alembic upgrade head
+python -m pytest -q
 cd ../apps/web
 npm install
 npm run build
