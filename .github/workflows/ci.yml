@@ -32,3 +32,4 @@ jobs:
           node-version: '22'
       - run: npm install
       - run: npm run build
+      - run: npm list --depth=0
