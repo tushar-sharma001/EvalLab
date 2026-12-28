@@ -29,7 +29,7 @@ def validate_ollama_endpoint(endpoint: str) -> str:
 @dataclass(frozen=True)
 class Generation:
     text: str
-    latency_ms: float
+    latency_ms: float | None
     input_tokens: int | None
     output_tokens: int | None
 
@@ -56,6 +56,8 @@ def generate(model, system_prompt: str, user_prompt: str) -> Generation:
 
 
 def test_connection(model) -> dict:
+    if model.provider == "replay":
+        return {"ok": True, "model_available": True, "models_found": 0}
     endpoint = validate_ollama_endpoint(model.endpoint)
     with httpx.Client(timeout=min(model.timeout_seconds, 10), follow_redirects=False, trust_env=False) as client:
         response = client.get(f"{endpoint}/api/tags")
