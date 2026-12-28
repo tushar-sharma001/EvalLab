@@ -2,6 +2,10 @@
 
 **Evaluate before you deploy.** EvalLab is a local-first LLM evaluation platform under active development. The current slice can register users, isolate projects, configure local Ollama models, import versioned datasets, version prompts, run background evaluations, compute deterministic scores, inspect stored results, retry failed cases, compare runs with regression rules, and export JSON, JSONL, CSV or printable HTML reports. It contains no fabricated benchmark results.
 
+## Hosted status
+
+The [Vercel frontend](https://evallab-web.vercel.app) and FastAPI service are deployed. The hosted database and run execution are still being connected; the site reports this state until the API readiness check succeeds. See [hosting setup](docs/hosting.md). No paid model API is configured.
+
 ## Run locally
 
 Requires Python 3.12+, Node 22+, and Ollama only for model-based runs. Ollama is not installed or downloaded automatically. Install a CPU-compatible model using Ollama's own instructions, then use its exact model ID in EvalLab.
