@@ -488,6 +488,17 @@ def get_run(project_id: str, run_id: str, user: User = Depends(current_user), db
     return {**run_data(run), "config_snapshot": run.config_snapshot}
 
 
+@app.post("/api/v1/projects/{project_id}/runs/{run_id}/advance")
+def advance_run(project_id: str, run_id: str, user: User = Depends(current_user), db: Session = Depends(db_session)):
+    run = owned(db, EvaluationRun, run_id, project_id, user, True)
+    if run.status in ("completed", "completed_with_errors", "cancelled"):
+        return run_data(run)
+    from app.worker import process_one
+    process_one(run_id=run_id, max_cases=1)
+    db.expire_all()
+    return run_data(db.get(EvaluationRun, run_id))
+
+
 @app.get("/api/v1/projects/{project_id}/runs/{run_id}/events")
 def events(project_id: str, run_id: str, after: int = 0, user: User = Depends(current_user), db: Session = Depends(db_session)):
     owned(db, EvaluationRun, run_id, project_id, user)
