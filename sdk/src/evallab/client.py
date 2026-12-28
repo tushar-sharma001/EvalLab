@@ -69,6 +69,9 @@ class EvalLab:
     def run_status(self, project_id: str, run_id: str) -> dict:
         return self._request("GET", f"projects/{project_id}/runs/{run_id}")
 
+    def advance_run(self, project_id: str, run_id: str) -> dict:
+        return self._request("POST", f"projects/{project_id}/runs/{run_id}/advance")
+
     def results(self, project_id: str, run_id: str, limit: int = 50, offset: int = 0) -> dict:
         return self._request("GET", f"projects/{project_id}/runs/{run_id}/results",
                              params={"limit": limit, "offset": offset})
