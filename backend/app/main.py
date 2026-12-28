@@ -19,7 +19,7 @@ from fastapi.responses import JSONResponse
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
 from jsonschema import SchemaError
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -160,6 +160,17 @@ def flush_or_conflict(db: Session):
 @app.get("/api/v1/health/live")
 def live():
     return {"status": "ok"}
+
+
+@app.get("/api/v1/health/ready")
+def ready(db: Session = Depends(db_session)):
+    try:
+        version = db.execute(text("SELECT version_num FROM alembic_version")).scalar_one_or_none()
+        if not version:
+            raise RuntimeError("Database schema is missing")
+    except Exception as exc:
+        raise HTTPException(503, "Database is not ready") from exc
+    return {"status": "ok", "schema_version": version}
 
 
 @app.post("/api/v1/auth/register", status_code=201)
