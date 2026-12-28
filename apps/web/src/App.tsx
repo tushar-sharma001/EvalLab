@@ -114,7 +114,7 @@ function ComparisonPage({project}:{project:string}){
 
 export default function App(){
   const [user,setUser]=useState<Item|null>(null);const [loading,setLoading]=useState(true);const [projects,setProjects]=useState<Item[]>([]);const [project,setProject]=useState("");const [section,setSection]=useState<Section>("Overview");const [error,setError]=useState("");const [selectedRun,setSelectedRun]=useState<string|null>(null);const [apiReady,setApiReady]=useState<boolean|null>(null);
-  useEffect(()=>{api("/health/live").then(()=>{setApiReady(true);return restoreSession().then(setUser).catch(()=>{});}).catch(()=>setApiReady(false)).finally(()=>setLoading(false));},[]);
+  useEffect(()=>{api("/health/ready").then(()=>{setApiReady(true);return restoreSession().then(setUser).catch(()=>{});}).catch(()=>setApiReady(false)).finally(()=>setLoading(false));},[]);
   useEffect(()=>{if(user)api<{items:Item[]}>("/projects").then(x=>{setProjects(x.items);if(!project && x.items.length)setProject(x.items[0].id);}).catch(e=>setError(e.message));},[user]);
   async function addProject(event:FormEvent<HTMLFormElement>){event.preventDefault();const form=new FormData(event.currentTarget);try{const created=await api<Item>("/projects",{method:"POST",body:JSON.stringify({name:form.get("name")})});setProjects([...projects,created]);setProject(created.id);setError("");}catch(e){setError((e as Error).message);}}
   async function logout(){await api("/auth/logout",{method:"POST"});setUser(null);setCsrf("");}
