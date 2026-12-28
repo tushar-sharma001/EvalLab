@@ -56,7 +56,7 @@ def generate(model, system_prompt: str, user_prompt: str) -> Generation:
 
 
 def test_connection(model) -> dict:
-    if model.provider == "replay":
+    if getattr(model, "provider", "ollama") == "replay":
         return {"ok": True, "model_available": True, "models_found": 0}
     endpoint = validate_ollama_endpoint(model.endpoint)
     with httpx.Client(timeout=min(model.timeout_seconds, 10), follow_redirects=False, trust_env=False) as client:
