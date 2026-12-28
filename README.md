@@ -67,7 +67,7 @@ CI runs these checks on GitHub. See [current implementation](docs/current-implem
 
 ## API keys and CLI
 
-Create a read or write API key in Settings. The raw value is shown once. Keys inherit the account's project memberships and expire after 90 days by default. To use the Python CLI:
+Create a key with both read and write scopes in Settings to run evaluations from the CLI. The raw value is shown once. Keys inherit the account's project memberships and expire after 90 days by default. To use the Python CLI:
 
 ```bash
 python -m pip install -e sdk
@@ -75,10 +75,15 @@ export EVALLAB_API_KEY=evl_...  # In PowerShell: $env:EVALLAB_API_KEY = 'evl_...
 evallab projects
 evallab --project PROJECT_ID datasets list
 evallab --project PROJECT_ID experiments run --config experiment.yaml
+evallab --project PROJECT_ID experiments process RUN_ID
 evallab --project PROJECT_ID experiments status RUN_ID
 ```
 
 The experiment YAML needs `name`, `dataset_version_id`, `prompt_version_id`, `model_id`, and `metrics`. A regression rules YAML needs a `rules` list. `regressions check` exits with code 1 when the outcome is not pass.
+
+## Free replay evaluations
+
+For evaluations without a model API, create a model with the **Dataset outputs** provider. Import JSON or JSONL cases that include `metadata.actual_output`, alongside `user_input` and optional `expected_output`. Create an experiment as usual, start the run, then choose **Process remaining cases** in Results or run `evallab --project PROJECT_ID experiments process RUN_ID`. The results come solely from the supplied outputs; no model is called.
 
 ## Current limitations
 
