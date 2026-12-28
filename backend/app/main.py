@@ -9,6 +9,7 @@ import platform
 import re
 import secrets
 from datetime import timedelta
+from typing import Literal
 from uuid import uuid4
 
 from argon2.exceptions import VerifyMismatchError
@@ -82,6 +83,7 @@ class Named(BaseModel):
 
 
 class ModelInput(Named):
+    provider: Literal["ollama", "replay"] = "ollama"
     endpoint: str = "http://localhost:11434"
     model_identifier: str = Field(min_length=1, max_length=120)
     temperature: float = Field(default=0, ge=0, le=2)
@@ -254,7 +256,8 @@ def get_project(project_id: str, user: User = Depends(current_user), db: Session
 
 @app.get("/api/v1/model-providers")
 def providers(user: User = Depends(current_user)):
-    return {"items": [{"id": "ollama", "name": "Ollama", "local": True}]}
+    return {"items": [{"id": "ollama", "name": "Ollama", "local": True},
+                      {"id": "replay", "name": "Dataset outputs", "local": True}]}
 
 
 @app.get("/api/v1/projects/{project_id}/models")
@@ -267,7 +270,7 @@ def list_models(project_id: str, user: User = Depends(current_user), db: Session
 def add_model(project_id: str, data: ModelInput, user: User = Depends(current_user), db: Session = Depends(db_session)):
     scoped(db, project_id, user, True)
     try:
-        endpoint = validate_ollama_endpoint(data.endpoint)
+        endpoint = validate_ollama_endpoint(data.endpoint) if data.provider == "ollama" else "replay://dataset"
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     model = ModelConfig(project_id=project_id, endpoint=endpoint, **data.model_dump(exclude={"endpoint"}))
@@ -459,7 +462,7 @@ def start_run(project_id: str, experiment_id: str, idempotency_key: str = Header
     snapshot = {"dataset_version_id": version.id, "dataset_sha256": version.content_sha256,
                 "prompt_version_id": prompt.id, "prompt_sha256": prompt_hash,
                 "app_version": app.version, "python_version": platform.python_version(),
-                "model_id": model.id, "model_identifier": model.model_identifier,
+                "model_id": model.id, "provider": model.provider, "model_identifier": model.model_identifier,
                 "endpoint": model.endpoint, "temperature": model.temperature, "max_tokens": model.max_tokens,
                 "timeout_seconds": model.timeout_seconds, "metrics": experiment.metrics,
                 "metric_configs": experiment.metric_configs}
