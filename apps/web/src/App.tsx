@@ -101,7 +101,7 @@ function ResultsPage({project,selectedRun}:{project:string;selectedRun:string|nu
       while(["queued","running"].includes(state.status)){
         const next=await api<Item>(`/projects/${project}/runs/${runId}/advance`,{method:"POST"});
         runs.refresh();
-        if(next.status==="running"&&next.completed_units+next.failed_units===state.completed_units+state.failed_units)break;
+        if(["queued","running"].includes(next.status)&&next.completed_units+next.failed_units===state.completed_units+state.failed_units)break;
         state=next;
       }
     }catch(e){setError((e as Error).message);}finally{setProcessing(false);}
