@@ -25,6 +25,8 @@ def parser() -> argparse.ArgumentParser:
     run = experiments.add_parser("run")
     run.add_argument("--config", required=True, type=Path)
     run.add_argument("--idempotency-key")
+    process = experiments.add_parser("process")
+    process.add_argument("run_id")
     status = experiments.add_parser("status")
     status.add_argument("run_id")
     export = experiments.add_parser("export")
@@ -66,6 +68,13 @@ def main(argv: list[str] | None = None) -> int:
                 config = read_mapping(args.config)
                 experiment = client.create_experiment(args.project, config)
                 result = client.start_run(args.project, experiment["id"], args.idempotency_key)
+            elif args.resource == "experiments" and args.action == "process":
+                result = client.run_status(args.project, args.run_id)
+                while result["status"] in ("queued", "running"):
+                    previous = (result["completed_units"], result["failed_units"])
+                    result = client.advance_run(args.project, args.run_id)
+                    if result["status"] in ("queued", "running") and previous == (result["completed_units"], result["failed_units"]):
+                        raise ValueError("Run made no progress; retry when its active lease expires")
             elif args.resource == "experiments" and args.action == "status":
                 result = client.run_status(args.project, args.run_id)
             elif args.resource == "experiments" and args.action == "export":
