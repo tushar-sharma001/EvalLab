@@ -10,6 +10,6 @@ The web and API projects are currently deployed by direct source uploads because
 
 ## Evaluation execution
 
-The current evaluation engine uses a persistent worker and local Ollama. Vercel Functions do not run that worker continuously and cannot reach a user's loopback Ollama instance. A hosted run must not be described as functional until an execution path and a reachable, free model provider are configured and verified end to end. No paid model API is configured or called by this deployment.
+The API supports one-case run advancement for serverless execution. The browser's Results page and Python CLI can process remaining cases while open. The replay provider scores `metadata.actual_output` strings supplied in JSON or JSONL datasets without a model API. Missing output is recorded as a failed case. A hosted replay run still needs the database connection and an end-to-end check before it is ready for users. Local Ollama cannot be reached from Vercel, and no paid model API is configured or called.
 
 The Docker Compose installation remains the working end-to-end path for real local Ollama runs. GitHub CI verifies the PostgreSQL container stack, migrations, API, worker, frontend and a synthetic smoke flow.
