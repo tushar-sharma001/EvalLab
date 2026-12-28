@@ -5,10 +5,10 @@ This document distinguishes implemented behavior from the Phase 0 target design.
 ## Implemented
 
 - Browser registration, login/logout, Argon2 password hashes, hashed session and CSRF tokens, persistent login attempt limits, project membership roles and request IDs.
-- Local Ollama model configurations and real connection tests. Only configured local hosts are accepted; no external provider credential flow exists yet.
+- Local Ollama model configurations and real connection tests. The replay provider evaluates user-supplied `metadata.actual_output` without network calls. Only configured local Ollama hosts are accepted; no external provider credential flow exists yet.
 - CSV/JSON/JSONL case imports with size limits, duplicate detection and immutable versions. Supplied retrieval traces and document relevance labels are accepted.
 - Prompt templates with validated variables, immutable versions and a side-by-side UI.
-- Experiment creation, idempotent run start, separate database-backed worker, progress polling, cancellation, retry runs for failed cases, and persisted outputs.
+- Experiment creation, idempotent run start, separate database-backed worker, one-case on-demand advancement for serverless hosts, progress polling, cancellation, retry runs for failed cases, and persisted outputs.
 - Exact, normalized and case-insensitive matching; JSON validity, JSON Schema, required-field completeness, numeric tolerance, length, keyword and forbidden-content checks; token precision, recall, F1 and ROUGE-L; timeout-bounded regex matching. Missing required reference fields produce unavailable scores.
 - Precision@K, Recall@K, reciprocal rank and nDCG over labelled retrieval traces. Missing labels produce unavailable scores.
 - Run comparison with version compatibility warnings, paired case changes, P95 latency, configurable regression checks and persisted reports.
