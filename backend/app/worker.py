@@ -9,12 +9,17 @@ from sqlalchemy import or_, select
 from app.core import SessionLocal, utcnow
 from app.evaluation import render, score_metric
 from app.models import EvaluationResult, EvaluationRun, JobEvent, MetricResult, PromptVersion, TestCase
-from app.provider import generate
+from app.provider import Generation, generate
 
 
-def process_one() -> bool:
+def process_one(run_id: str | None = None, max_cases: int | None = None) -> bool:
     with SessionLocal() as db:
-        run = db.scalar(select(EvaluationRun).where(or_(EvaluationRun.status == "queued", (EvaluationRun.status == "running") & (EvaluationRun.lease_expires_at < utcnow()))).order_by(EvaluationRun.created_at).with_for_update(skip_locked=True).limit(1))
+        eligible = or_(EvaluationRun.status == "queued",
+                       (EvaluationRun.status == "running") & (EvaluationRun.lease_expires_at < utcnow()))
+        query = select(EvaluationRun).where(eligible)
+        if run_id is not None:
+            query = query.where(EvaluationRun.id == run_id)
+        run = db.scalar(query.order_by(EvaluationRun.created_at).with_for_update(skip_locked=True).limit(1))
         if run is None:
             return False
         run.status = "running"
@@ -30,6 +35,7 @@ def process_one() -> bool:
         model = SimpleNamespace(**config)
         prompt = db.get(PromptVersion, config["prompt_version_id"])
         cases = db.scalars(select(TestCase).where(TestCase.dataset_version_id == config["dataset_version_id"]).order_by(TestCase.case_key)).all()
+        processed = 0
         for case in cases:
             if "case_ids" in config and case.id not in config["case_ids"]:
                 continue
@@ -45,7 +51,13 @@ def process_one() -> bool:
             system, user_prompt = render(prompt.system_template, case), render(prompt.user_template, case)
             result = EvaluationResult(run_id=run.id, test_case_id=case.id, rendered_prompt=user_prompt, status="completed")
             try:
-                generated = generate(model, system, user_prompt)
+                if config.get("provider") == "replay":
+                    actual = case.metadata_json.get("actual_output")
+                    if not isinstance(actual, str) or len(actual) > 200_000:
+                        raise ValueError("Replay case needs metadata.actual_output text")
+                    generated = Generation(actual, None, None, None)
+                else:
+                    generated = generate(model, system, user_prompt)
                 result.actual_output = generated.text
                 result.latency_ms = generated.latency_ms
                 result.input_tokens = generated.input_tokens
@@ -67,6 +79,12 @@ def process_one() -> bool:
             run.lease_expires_at = utcnow() + timedelta(minutes=5)
             db.add(JobEvent(run_id=run.id, kind="progress", message=f"{run.completed_units + run.failed_units}/{run.total_units} cases processed"))
             db.commit()
+            processed += 1
+            if max_cases is not None and processed >= max_cases and run.completed_units + run.failed_units < run.total_units:
+                run.status = "queued"
+                run.lease_expires_at = None
+                db.commit()
+                return True
         run.status = "completed_with_errors" if run.failed_units else "completed"
         run.finished_at = utcnow()
         run.lease_expires_at = None
